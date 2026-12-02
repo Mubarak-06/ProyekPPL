@@ -27,7 +27,7 @@ class CheckoutController extends Controller
             return redirect()->route('pelanggan.produk')->with('error', 'Pilihan Beli Sekarang sudah tidak tersedia.');
         }
         $keranjang = $langsung !== null ? [$draft['produk_id'] => $draft['jumlah']] : $this->pilihanKeranjang($request);
-        if (! $keranjang) {
+        if (!$keranjang) {
             return redirect()->route('pelanggan.keranjang')->with('error', 'Keranjang masih kosong.');
         }
         $produk = Produk::with('material', 'hargaGrosir')->whereIn('id', array_keys($keranjang))->orderBy('id')->get();
@@ -100,23 +100,40 @@ class CheckoutController extends Controller
 
         if ($baru) {
             $request->session()->forget($key);
+
             if ($langsung !== null) {
                 $request->session()->forget('checkout_langsung');
             } else {
-                $sisa = array_diff_key($request->session()->get('keranjang', []), $keranjang);
+                $sisa = array_diff_key(
+                    $request->session()->get('keranjang', []),
+                    $keranjang
+                );
+
+                $favorit = $request->user()
+                    ->produkFavorit()
+                    ->pluck('produk.id')
+                    ->all();
+
+                foreach ($keranjang as $id => $jumlah) {
+                    if (in_array($id, $favorit)) {
+                        $sisa[$id] = 1;
+                    }
+                }
+
                 if ($sisa) {
                     $request->session()->put('keranjang', $sisa);
+                    $request->session()->put('keranjang_pilihan', []);
                 } else {
                     $request->session()->forget('keranjang');
+                    $request->session()->forget('keranjang_pilihan');
                 }
-                $request->session()->forget('keranjang_pilihan');
             }
         }
 
         $metodeTersimpan = $pesanan->pembayaran?->metode_pembayaran;
         if ($metodeTersimpan !== $data['metode_pembayaran']) {
             return redirect()->route('pelanggan.pembayaran', $pesanan->id)
-                ->with('error', 'Pesanan ini sudah dibuat dengan metode '.$metodeTersimpan.'. Pilihan baru belum diterapkan.');
+                ->with('error', 'Pesanan ini sudah dibuat dengan metode ' . $metodeTersimpan . '. Pilihan baru belum diterapkan.');
         }
 
         if (isset($snap->checkoutMethods()[$metodeTersimpan])) {
@@ -124,8 +141,10 @@ class CheckoutController extends Controller
                 return redirect()->route('pelanggan.pembayaran', $pesanan->id)->with('buka_snap_dana', true);
             }
             $result = $coordinator->requestToken($request->user()->id, $pesanan->id);
-            if ($result['status'] === 'ready'
-                && $snap->isSandboxRedirectUrl($result['redirect_url'])) {
+            if (
+                $result['status'] === 'ready'
+                && $snap->isSandboxRedirectUrl($result['redirect_url'])
+            ) {
                 return redirect()->away($result['redirect_url'], 303, [
                     'Cache-Control' => 'private, no-store',
                     'Referrer-Policy' => 'no-referrer',
@@ -148,22 +167,22 @@ class CheckoutController extends Controller
             if ($sudahAda) {
                 return [Pesanan::findOrFail($sudahAda), false];
             }
-            if (! $tersimpan || $tersimpan['berlaku_sampai'] <= now()->timestamp) {
+            if (!$tersimpan || $tersimpan['berlaku_sampai'] <= now()->timestamp) {
                 throw ValidationException::withMessages(['checkout' => 'Ringkasan checkout sudah kedaluwarsa atau tidak berlaku. Tinjau ringkasan terbaru dan konfirmasi ulang.']);
             }
 
-            if (! isset($snap->checkoutMethods()[$data['metode_pembayaran']])) {
+            if (!isset($snap->checkoutMethods()[$data['metode_pembayaran']])) {
                 throw ValidationException::withMessages(['checkout' => 'Kanal Midtrans Sandbox ini belum tersedia.']);
             }
             $alamat = Alamat::where('user_id', $request->user()->id)->lockForUpdate()->find($data['alamat_id']);
-            if (! $alamat) {
+            if (!$alamat) {
                 throw ValidationException::withMessages(['checkout' => 'Alamat pengiriman tidak tersedia. Pilih alamat dan tinjau ringkasan terbaru.']);
             }
             $ongkir = DB::table('ongkir')->where('kelurahan_id', $alamat->kelurahan_id)->lockForUpdate()->value('biaya_ongkir');
             $wilayah = $this->wilayahPengiriman()->where('kelurahan.id', $alamat->kelurahan_id)->lockForUpdate()->first();
             $produk = Produk::with([
-                'material' => fn ($query) => $query->lockForUpdate(),
-                'hargaGrosir' => fn ($query) => $query->lockForUpdate(),
+                'material' => fn($query) => $query->lockForUpdate(),
+                'hargaGrosir' => fn($query) => $query->lockForUpdate(),
             ])
                 ->whereIn('id', array_keys($keranjang))->orderBy('id')->lockForUpdate()->get();
             $ringkasan = $this->ringkasan($produk, $keranjang, $alamat, $wilayah, $ongkir);
@@ -176,7 +195,7 @@ class CheckoutController extends Controller
             $total = $ringkasan['total'];
             $pengiriman = $ringkasan['pengiriman'];
             $pesanan = Pesanan::create([
-                'kode_pesanan' => 'KA-'.now()->format('Ymd').'-'.strtoupper(Str::random(12)),
+                'kode_pesanan' => 'KA-' . now()->format('Ymd') . '-' . strtoupper(Str::random(12)),
                 'user_id' => $request->user()->id,
                 'alamat_id' => $alamat->id,
                 'subtotal' => $ringkasan['subtotal'],
@@ -237,7 +256,7 @@ class CheckoutController extends Controller
 
     private function ringkasan($produk, array $keranjang, ?Alamat $alamat, ?object $wilayah, mixed $ongkir): array
     {
-        if (! $keranjang || $produk->count() !== count($keranjang)) {
+        if (!$keranjang || $produk->count() !== count($keranjang)) {
             throw ValidationException::withMessages(['keranjang' => 'Keranjang kosong atau terdapat produk yang sudah tidak tersedia. Periksa kembali keranjang.']);
         }
         $items = [];
@@ -246,9 +265,9 @@ class CheckoutController extends Controller
         foreach ($produk as $item) {
             $jumlah = filter_var($keranjang[$item->id], FILTER_VALIDATE_INT);
             if ($jumlah === false || $jumlah < 1 || $jumlah > $item->stok) {
-                throw ValidationException::withMessages(['keranjang' => 'Stok '.$item->nama_produk.' tidak mencukupi. Periksa kembali keranjang.']);
+                throw ValidationException::withMessages(['keranjang' => 'Stok ' . $item->nama_produk . ' tidak mencukupi. Periksa kembali keranjang.']);
             }
-            $hargaNormal = $this->rupiahBulat($item->harga, 'Harga '.$item->nama_produk);
+            $hargaNormal = $this->rupiahBulat($item->harga, 'Harga ' . $item->nama_produk);
             $harga = (int) $item->hargaUntukJumlah($jumlah)['harga_satuan'];
             if ($hargaNormal > intdiv(self::BATAS_NOMINAL - $subtotal - $potongan, $jumlah)) {
                 throw ValidationException::withMessages(['checkout' => 'Subtotal melebihi batas nominal pesanan.']);
@@ -277,7 +296,7 @@ class CheckoutController extends Controller
                 'kelurahan_id' => $alamat->kelurahan_id,
                 'nama_penerima' => $alamat->nama_penerima,
                 'nomor_telepon' => $alamat->nomor_telepon,
-                'alamat_pengiriman' => $alamat->alamat_lengkap.', '.$wilayah->nama_kelurahan.', '.$wilayah->nama_kecamatan.', '.$wilayah->nama_kota.', '.$wilayah->nama_provinsi.' '.$alamat->kode_pos,
+                'alamat_pengiriman' => $alamat->alamat_lengkap . ', ' . $wilayah->nama_kelurahan . ', ' . $wilayah->nama_kecamatan . ', ' . $wilayah->nama_kota . ', ' . $wilayah->nama_provinsi . ' ' . $alamat->kode_pos,
                 'ongkos_kirim' => $this->rupiahBulat($ongkir, 'Ongkos kirim'),
             ];
             $total = $subtotal + $pengiriman['ongkos_kirim'];
@@ -291,8 +310,8 @@ class CheckoutController extends Controller
 
     private function rupiahBulat(mixed $nilai, string $label): int
     {
-        if (! preg_match('/\A([0-9]{1,13})(?:\.0+)?\z/', (string) $nilai, $bagian)) {
-            throw ValidationException::withMessages(['checkout' => $label.' harus berupa rupiah bulat. Hubungi toko untuk memeriksa nominal ini.']);
+        if (!preg_match('/\A([0-9]{1,13})(?:\.0+)?\z/', (string) $nilai, $bagian)) {
+            throw ValidationException::withMessages(['checkout' => $label . ' harus berupa rupiah bulat. Hubungi toko untuk memeriksa nominal ini.']);
         }
 
         return (int) $bagian[1];

@@ -21,12 +21,14 @@ Route::middleware('guest')->group(function () {
     Route::post('/daftar', [AuthController::class, 'daftar'])->middleware('throttle:5,1');
     Route::view('/lupa-password', 'pelanggan.auth.lupa-password')->name('password.request');
     Route::post('/lupa-password', [AuthController::class, 'kirimReset'])->middleware('throttle:3,1')->name('password.email');
-    Route::get('/reset-password/{token}', fn (string $token) => view('pelanggan.auth.reset-password', compact('token')))->name('password.reset');
+    Route::get('/reset-password/{token}', fn(string $token) => view('pelanggan.auth.reset-password', compact('token')))->name('password.reset');
     Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1')->name('password.update');
 });
 
 Route::middleware(LarangKurir::class)->group(function () {
-    Route::get('/keranjang', [KeranjangController::class, 'index'])->name('pelanggan.keranjang');
+    Route::get('/keranjang', [KeranjangController::class, 'index'])
+        ->block(60, 30)
+        ->name('pelanggan.keranjang');
     Route::post('/keranjang/pilihan', [KeranjangController::class, 'pilih'])->block(60, 30)->name('pelanggan.keranjang.pilih');
     Route::post('/keranjang/{produk}', [KeranjangController::class, 'store'])->whereNumber('produk')->block(60, 30)->name('pelanggan.keranjang.store');
     Route::put('/keranjang/{produk}', [KeranjangController::class, 'update'])->whereNumber('produk')->block(60, 30)->name('pelanggan.keranjang.update');
@@ -36,6 +38,10 @@ Route::middleware(LarangKurir::class)->group(function () {
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('pelanggan.logout');
 
 Route::middleware(['auth', LarangKurir::class])->name('pelanggan.')->group(function () {
+    Route::post('/keranjang/{produk}/favorit', [KeranjangController::class, 'favorit'])
+        ->whereNumber('produk')
+        ->block(60, 30)
+        ->name('keranjang.favorit');
     Route::get('/checkout', [CheckoutController::class, 'index'])->block(60, 30)->name('checkout');
     Route::post('/checkout', [CheckoutController::class, 'store'])->block(60, 30)->name('checkout.store');
     Route::get('/akun', [AkunController::class, 'profil'])->name('profil');

@@ -916,8 +916,6 @@ ul.pesan {
 .subtotal-item { text-align: right; }
 .subtotal-item span { display: block; color: #8a9db7; font-size: 12px; }
 .subtotal-item strong { font-size: 16px; overflow-wrap: anywhere; }
-.keranjang .hapus-item button { background: transparent; color: #8a9db7; border: 0; padding: 6px; min-height: 32px; }
-.keranjang .hapus-item button:hover { color: #ff3b3b; background: #fff1f2; }
 .keranjang .ringkasan { padding: 24px; border-radius: 12px; box-shadow: none; }
 .keranjang .ringkasan h2 { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; line-height: 24px; padding-bottom: 20px; margin: 0 0 16px; }
 .keranjang .ringkasan h2 .bi { color: var(--hijau); font-size: 20px; }
@@ -1497,7 +1495,6 @@ ul.pesan {
     .foto-keranjang { height: 64px; }
     .jumlah-item { grid-column: 2 / 4; grid-row: 2; }
     .subtotal-item { grid-column: 3 / 5; grid-row: 2; justify-self: end; }
-    .hapus-item { grid-column: 4; grid-row: 1; }
     .keranjang .pilihan-keranjang { padding: 12px 14px; gap: 8px; }
     .keranjang .pilihan-keranjang label, .keranjang .pilihan-keranjang button { font-size: 12px; }
     .keranjang .ringkasan { padding: 20px; }
@@ -5661,5 +5658,68 @@ ul.pesan {
     .tabel-pesanan .estimasi-pesanan {
         padding: 8px 10px;
         text-align: left;
+    }
+}
+
+/* Aksi favorit dan hapus produk keranjang */
+.pelanggan .halaman-keranjang .item-keranjang {
+    grid-template-columns: 16px 64px minmax(0, 1fr) 120px 80px 68px;
+}
+
+.pelanggan .halaman-keranjang .aksi-item {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.pelanggan .halaman-keranjang .aksi-item form {
+    margin: 0;
+}
+
+.pelanggan .halaman-keranjang .aksi-item button,
+.pelanggan .halaman-keranjang .favorit-login {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #8a9db7;
+    font-size: 16px;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color 0.2s, background-color 0.2s;
+}
+
+.pelanggan .halaman-keranjang .aksi-item button:hover,
+.pelanggan .halaman-keranjang .favorit-login:hover {
+    color: #ef4444;
+    background: #fff1f2;
+}
+
+.pelanggan .halaman-keranjang .favorit-item button.aktif {
+    color: #ef4444;
+}
+
+.pelanggan .halaman-keranjang .aksi-item button:focus-visible,
+.pelanggan .halaman-keranjang .favorit-login:focus-visible {
+    outline: 2px solid #008a50;
+    outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+    .pelanggan .halaman-keranjang .item-keranjang {
+        grid-template-columns: 16px 64px minmax(0, 1fr) 68px;
+    }
+
+    .pelanggan .halaman-keranjang .aksi-item {
+        grid-column: 4;
+        grid-row: 1;
+        align-self: start;
     }
 }

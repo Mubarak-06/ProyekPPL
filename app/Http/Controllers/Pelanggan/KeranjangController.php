@@ -13,14 +13,52 @@ class KeranjangController extends Controller
     public function index(Request $request)
     {
         $keranjang = $request->session()->get('keranjang', []);
-        $produk = Produk::with('hargaGrosir')->whereIn('id', array_keys($keranjang))->get();
-        $hargaProduk = $produk->mapWithKeys(fn ($item) => [$item->id => $item->hargaUntukJumlah($keranjang[$item->id])]);
+        $pilihan = $request->session()->get('keranjang_pilihan', array_keys($keranjang));
+        $favorit = [];
+
+        if ($request->user() && !$request->user()->is_admin) {
+            $favorit = $request->user()
+                ->produkFavorit()
+                ->pluck('produk.id')
+                ->map(fn($id) => (int) $id)
+                ->all();
+
+            foreach ($favorit as $id) {
+                if (!isset($keranjang[$id])) {
+                    $keranjang[$id] = 1;
+                }
+            }
+
+            $request->session()->put('keranjang', $keranjang);
+            $request->session()->put('keranjang_pilihan', $pilihan);
+        }
+
+        $produk = Produk::with('hargaGrosir')
+            ->whereIn('id', array_keys($keranjang))
+            ->get();
+
+        $hargaProduk = $produk->mapWithKeys(
+            fn($item) => [
+                $item->id => $item->hargaUntukJumlah($keranjang[$item->id])
+            ]
+        );
+
         $subtotal = $hargaProduk->sum('subtotal');
         $produkHilang = count($keranjang) !== $produk->count();
-        $pilihan = $request->session()->get('keranjang_pilihan', array_keys($keranjang));
-        $subtotalPilihan = $produk->whereIn('id', $pilihan)->sum(fn ($item) => $hargaProduk[$item->id]['subtotal']);
 
-        return view('pelanggan.keranjang', compact('keranjang', 'produk', 'hargaProduk', 'subtotal', 'produkHilang', 'pilihan', 'subtotalPilihan'));
+        $subtotalPilihan = $produk->whereIn('id', $pilihan)
+            ->sum(fn($item) => $hargaProduk[$item->id]['subtotal']);
+
+        return view('pelanggan.keranjang', compact(
+            'keranjang',
+            'produk',
+            'hargaProduk',
+            'subtotal',
+            'produkHilang',
+            'pilihan',
+            'subtotalPilihan',
+            'favorit'
+        ));
     }
 
     public function store(Request $request, Produk $produk)
@@ -55,11 +93,27 @@ class KeranjangController extends Controller
 
     public function pilih(Request $request)
     {
-        $data = $request->validate(['pilihan' => 'nullable|array', 'pilihan.*' => 'integer|min:1']);
+        $data = $request->validate([
+            'pilihan' => 'nullable|array',
+            'pilihan.*' => 'integer|min:1',
+        ]);
+
         $keranjang = $request->session()->get('keranjang', []);
-        $pilihan = array_values(array_intersect(array_keys($keranjang), $data['pilihan'] ?? []));
+
+        $pilihan = array_values(array_intersect(
+            array_keys($keranjang),
+            $data['pilihan'] ?? []
+        ));
+
         if ($request->input('aksi') === 'hapus') {
-            foreach ($pilihan as $id) unset($keranjang[$id]);
+            if ($request->user() && !$request->user()->is_admin) {
+                $request->user()->produkFavorit()->detach($pilihan);
+            }
+
+            foreach ($pilihan as $id) {
+                unset($keranjang[$id]);
+            }
+
             $request->session()->put('keranjang', $keranjang);
             $pilihan = [];
         }
@@ -82,19 +136,59 @@ class KeranjangController extends Controller
     public function destroy(Request $request, $id)
     {
         $keranjang = $request->session()->get('keranjang', []);
-        unset($keranjang[$id]);
+
+        if (isset($keranjang[$id])) {
+            if ($request->user() && !$request->user()->is_admin) {
+                $request->user()->produkFavorit()->detach($id);
+            }
+
+            unset($keranjang[$id]);
+        }
+
         $request->session()->put('keranjang', $keranjang);
+
         if ($request->session()->has('keranjang_pilihan')) {
-            $request->session()->put('keranjang_pilihan', array_values(array_intersect(array_keys($keranjang), $request->session()->get('keranjang_pilihan'))));
+            $request->session()->put(
+                'keranjang_pilihan',
+                array_values(array_intersect(
+                    array_keys($keranjang),
+                    $request->session()->get('keranjang_pilihan')
+                ))
+            );
         }
 
         return back()->with('success', 'Produk dihapus dari keranjang.');
     }
 
+    public function favorit(Request $request, Produk $produk)
+    {
+        abort_if($request->user()->is_admin, 403);
+
+        $data = $request->validate([
+            'favorit' => 'required|boolean',
+        ]);
+
+        $keranjang = $request->session()->get('keranjang', []);
+
+        abort_unless(isset($keranjang[$produk->id]), 404);
+
+        $favorit = $request->user()->produkFavorit();
+
+        if ($data['favorit']) {
+            $favorit->syncWithoutDetaching([$produk->id]);
+
+            return back()->with('success', 'Produk ditambahkan ke favorit.');
+        }
+
+        $favorit->detach($produk->id);
+
+        return back()->with('success', 'Produk dihapus dari favorit.');
+    }
+
     private function validasiStok(Produk $produk, int $jumlah): void
     {
         if ($jumlah > $produk->stok) {
-            throw ValidationException::withMessages(['jumlah' => 'Jumlah melebihi stok '.$produk->nama_produk.'.']);
+            throw ValidationException::withMessages(['jumlah' => 'Jumlah melebihi stok ' . $produk->nama_produk . '.']);
         }
     }
 }

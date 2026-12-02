@@ -36,9 +36,18 @@ class User extends Authenticatable
 
     public function isKurir(): bool
     {
-        return ! $this->is_admin && (int) ($this->getAttributes()['slot_kurir'] ?? 0) === 1;
+        return !$this->is_admin && (int) ($this->getAttributes()['slot_kurir'] ?? 0) === 1;
     }
 
+    public function produkFavorit()
+    {
+        return $this->belongsToMany(
+            Produk::class,
+            'produk_favorit',
+            'user_id',
+            'produk_id'
+        )->withTimestamps();
+    }
     /**
      * Get the attributes that should be cast.
      *
