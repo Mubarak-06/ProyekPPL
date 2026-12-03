@@ -302,7 +302,7 @@
 
     <div class="pengiriman-tabs">
         <a href="{{ route('admin.pengiriman.index') }}" class="pengiriman-tab active">
-            <i class="bi bi-box-seam"></i> Kelola Produk
+            <i class="bi bi-box-seam"></i> Kelola Pengiriman
         </a>
 
         <a href="{{ route('admin.pengiriman.dataMaster') }}" class="pengiriman-tab">
@@ -321,7 +321,7 @@
                 <label for="statusPengiriman">Status</label>
                 <select id="statusPengiriman">
                     <option value="">Semua Status</option>
-                    @foreach(['Belum Dikirim', 'Disiapkan', 'Siap Dikirim', 'Dalam Perjalanan', 'Barang Sampai', 'Diterima', 'Dikirim', 'Selesai', 'Dibatalkan'] as $status)
+                    @foreach(['Belum Dikirim', 'Disiapkan', 'Siap Dikirim', 'Dalam Perjalanan', 'Barang Sampai', 'Diterima', 'Dibatalkan'] as $status)
                         <option value="{{ $status }}">{{ $status }}</option>
                     @endforeach
                 </select>
@@ -361,7 +361,26 @@
                                     data-tanggal="{{ $item->waktu_dikirim?->copy()->timezone(config('toko.timezone'))->format('Y-m-d') ?? '' }}">
                                     <td>{{ $loop->iteration }}</td>
 
-                                    <td>{{ $item->pesanan?->kode_pesanan ?? '-' }}</td>
+                                    <td>
+                                        {{ $item->pesanan?->kode_pesanan ?? '-' }}
+
+                                        <span class="pengiriman-subtext">
+                                            {{ $item->namaEkspedisi() }}
+                                            - {{ $item->layanan_ekspedisi }}
+                                        </span>
+
+                                        @if($item->memilikiResi())
+                                            <span class="pengiriman-subtext">
+                                                Resi: {{ $item->nomor_resi }}
+                                            </span>
+                                        @endif
+
+                                        @if($item->simulasi_pengiriman)
+                                            <span class="pengiriman-status Menunggu">
+                                                Simulasi
+                                            </span>
+                                        @endif
+                                    </td>
 
                                     <td>
                                         {{ $item->waktu_dikirim
@@ -383,19 +402,9 @@
                                         Rp{{ number_format($item->ongkos_kirim, 0, ',', '.') }}
                                     </td>
 
-                                    <td data-order="{{ $item->estimasi_tanggal ? \Carbon\Carbon::parse($item->estimasi_tanggal)->format('Y-m-d') . ' ' . ($item->estimasi_jam ?? '00:00:00') : '' }}">
-                                        @if($item->estimasi_tanggal)
-                                            {{ \Carbon\Carbon::parse($item->estimasi_tanggal)->format('d M Y') }}
-                                            @if($item->estimasi_jam)
-                                                <span class="pengiriman-subtext">
-                                                    {{ substr($item->estimasi_jam, 0, 5) }} WITA
-                                                </span>
-                                            @endif
-                                        @else
-                                            -
-                                        @endif
+                                    <td data-order="{{ $item->estimasi_ekspedisi ?? '' }}">
+                                        {{ $item->estimasi_ekspedisi ?: 'Belum tersedia' }}
                                     </td>
-
                                     <td>
                                         <span class="pengiriman-status {{ $item->status_pengiriman }}">
                                             {{ $item->tahap() }}
@@ -418,98 +427,98 @@
 
 @push('scripts')
 
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="https://cdn.datatables.net/2.3.4/js/dataTables.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/2.3.4/js/dataTables.min.js"></script>
 
-<script>
-    $(document).ready(function () {
+    <script>
+        $(document).ready(function () {
 
-        const tabel = $('#tabelPengiriman').DataTable({
-            layout: {
-                topStart: 'pageLength',
-                topEnd: null,
-                bottomStart: 'info',
-                bottomEnd: 'paging'
-            },
+            const tabel = $('#tabelPengiriman').DataTable({
+                layout: {
+                    topStart: 'pageLength',
+                    topEnd: null,
+                    bottomStart: 'info',
+                    bottomEnd: 'paging'
+                },
 
-            pageLength: 10,
-            lengthMenu: [10, 25, 50, 100],
+                pageLength: 10,
+                lengthMenu: [10, 25, 50, 100],
 
-            ordering: true,
-            searching: true,
-            paging: true,
-            info: true,
-            autoWidth: false,
-            stateSave: false,
+                ordering: true,
+                searching: true,
+                paging: true,
+                info: true,
+                autoWidth: false,
+                stateSave: false,
 
-            columnDefs: [
-                {
-                    targets: [0, 8],
-                    orderable: false
+                columnDefs: [
+                    {
+                        targets: [0, 8],
+                        orderable: false
+                    }
+                ],
+
+                language: {
+                    emptyTable: 'Belum ada data pengiriman.',
+                    zeroRecords: 'Tidak ada pengiriman yang sesuai.',
+                    lengthMenu: '_MENU_ entries per page',
+                    info: 'Showing _START_ to _END_ of _TOTAL_ entries',
+                    infoEmpty: 'Showing 0 to 0 of 0 entries',
+                    paginate: {
+                        first: '«',
+                        previous: '‹',
+                        next: '›',
+                        last: '»'
+                    }
+                },
+
+                pagingType: 'full_numbers'
+            });
+
+            // Filter tanggal pengiriman
+            $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
+
+                if (settings.nTable.id !== 'tabelPengiriman') {
+                    return true;
                 }
-            ],
 
-            language: {
-                emptyTable: 'Belum ada data pengiriman.',
-                zeroRecords: 'Tidak ada pengiriman yang sesuai.',
-                lengthMenu: '_MENU_ entries per page',
-                info: 'Showing _START_ to _END_ of _TOTAL_ entries',
-                infoEmpty: 'Showing 0 to 0 of 0 entries',
-                paginate: {
-                    first: '«',
-                    previous: '‹',
-                    next: '›',
-                    last: '»'
+                const tanggalDipilih =
+                    document.getElementById('tanggalPengiriman').value;
+
+                if (!tanggalDipilih) {
+                    return true;
                 }
-            },
 
-            pagingType: 'full_numbers'
+                const baris = settings.aoData[dataIndex].nTr;
+
+                const tanggalPengiriman =
+                    baris.getAttribute('data-tanggal');
+
+                return tanggalPengiriman === tanggalDipilih;
+            });
+
+            // Filter status dan pencarian
+            const form = document.getElementById('filterPengiriman');
+
+            form.addEventListener('submit', function (event) {
+                event.preventDefault();
+
+                const status =
+                    document.getElementById('statusPengiriman').value;
+
+                const keyword =
+                    document.getElementById('cariPengiriman').value.trim();
+
+                if (status === '') {
+                    tabel.column(7).search('');
+                } else {
+                    tabel.column(7).search(status, false, false);
+                }
+
+                tabel.search(keyword).draw();
+            });
+
         });
-
-        // Filter tanggal pengiriman
-        $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
-
-            if (settings.nTable.id !== 'tabelPengiriman') {
-                return true;
-            }
-
-            const tanggalDipilih =
-                document.getElementById('tanggalPengiriman').value;
-
-            if (!tanggalDipilih) {
-                return true;
-            }
-
-            const baris = settings.aoData[dataIndex].nTr;
-
-            const tanggalPengiriman =
-                baris.getAttribute('data-tanggal');
-
-            return tanggalPengiriman === tanggalDipilih;
-        });
-
-        // Filter status dan pencarian
-        const form = document.getElementById('filterPengiriman');
-
-        form.addEventListener('submit', function (event) {
-            event.preventDefault();
-
-            const status =
-                document.getElementById('statusPengiriman').value;
-
-            const keyword =
-                document.getElementById('cariPengiriman').value.trim();
-
-            if (status === '') {
-                tabel.column(7).search('');
-            } else {
-                tabel.column(7).search(status, false, false);
-            }
-
-            tabel.search(keyword).draw();
-        });
-
-    });
-</script>
+    </script>
 
 @endpush

@@ -3059,6 +3059,119 @@ ul.pesan {
     opacity: 1;
 }
 
+/* Pilihan ekspedisi checkout */
+.pelanggan .halaman-checkout .checkout-ekspedisi h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0 0 8px;
+}
+
+.pelanggan .halaman-checkout .checkout-ekspedisi p {
+    font-size: 13px;
+    line-height: 1.5;
+    color: #64748b;
+    margin: 0 0 14px;
+}
+
+.pelanggan .halaman-checkout .berat-pengiriman {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    margin-bottom: 14px;
+    background: #f8fafc;
+    border-radius: 6px;
+    font-size: 13px;
+}
+
+.pelanggan .halaman-checkout .daftar-ekspedisi {
+    display: grid;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.pelanggan .halaman-checkout .pilihan-ekspedisi {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.pelanggan .halaman-checkout .pilihan-ekspedisi:has(input:checked) {
+    border-color: var(--hijau);
+    background: #f0fdf4;
+}
+
+.pelanggan .halaman-checkout .pilihan-ekspedisi input {
+    margin: 0;
+    accent-color: var(--hijau);
+}
+
+.pelanggan .halaman-checkout .info-ekspedisi {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.pelanggan .halaman-checkout .info-ekspedisi strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.pelanggan .halaman-checkout .info-ekspedisi small {
+    font-size: 12px;
+    color: #64748b;
+    line-height: 1.5;
+}
+
+.pelanggan .halaman-checkout .harga-ekspedisi {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--hijau);
+    white-space: nowrap;
+}
+
+.pelanggan .halaman-checkout .tombol-cek-ongkir,
+.pelanggan .halaman-checkout .tombol-pilih-ekspedisi {
+    width: 100%;
+    min-height: 36px;
+    font-size: 13px;
+    border-radius: 6px;
+}
+
+.pelanggan .halaman-checkout .checkout-ekspedisi .pesan-ongkir {
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: #fffbeb;
+    color: #92400e;
+}
+
+@media (max-width: 480px) {
+    .pelanggan .halaman-checkout .pilihan-ekspedisi {
+        gap: 8px;
+        padding: 10px;
+    }
+
+    .pelanggan .halaman-checkout .harga-ekspedisi {
+        font-size: 12px;
+    }
+
+    .pelanggan .halaman-checkout .tombol-cek-ongkir,
+    .pelanggan .halaman-checkout .tombol-pilih-ekspedisi {
+        min-height: 44px;
+    }
+}
+
 /* Responsivitas tablet */
 @media (max-width: 850px) {
 
@@ -5417,31 +5530,8 @@ ul.pesan {
     color: #15803D;
 }
 
-.kirim-informasi.peringatan {
-    background: #FFFBEB;
-    border-color: #FDE68A;
-    color: #92400E;
-}
-
 #lacak-pengiriman .kirim-informasi p {
     margin: 4px 0 0;
-}
-
-/* Foto bukti penyerahan */
-
-#lacak-pengiriman .kirim-foto {
-    display: block;
-    width: min(100%, 320px);
-    max-height: 280px;
-    margin: 12px 0 16px;
-    border: 1px solid #E2E8F0;
-    border-radius: 8px;
-    object-fit: contain;
-    object-position: left;
-}
-
-#lacak-pengiriman .kirim-foto[hidden] {
-    display: none;
 }
 
 /* Kendala pengiriman */

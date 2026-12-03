@@ -34,11 +34,6 @@ class User extends Authenticatable
         'remember_token',
     ];
 
-    public function isKurir(): bool
-    {
-        return !$this->is_admin && (int) ($this->getAttributes()['slot_kurir'] ?? 0) === 1;
-    }
-
     public function produkFavorit()
     {
         return $this->belongsToMany(

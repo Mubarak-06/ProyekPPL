@@ -9,6 +9,7 @@ use App\Models\Produk;
 use App\Models\User;
 use App\Services\MidtransPaymentCoordinator;
 use App\Services\MidtransSnapService;
+use App\Services\RajaOngkirService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -31,16 +32,64 @@ class CheckoutController extends Controller
             return redirect()->route('pelanggan.keranjang')->with('error', 'Keranjang masih kosong.');
         }
         $produk = Produk::with('material', 'hargaGrosir')->whereIn('id', array_keys($keranjang))->orderBy('id')->get();
-        $alamat = Alamat::with('kelurahan.ongkir')->where('user_id', $request->user()->id)->get();
+        $alamat = Alamat::with('kelurahan')->where('user_id', $request->user()->id)->get();
         $wilayahAlamat = $this->wilayahPengiriman()
             ->whereIn('kelurahan.id', $alamat->pluck('kelurahan_id'))
             ->get()->keyBy('id');
         $metode = $snap->checkoutMethods();
         $alamatDipilih = $alamat->firstWhere('id', $request->input('alamat_id')) ?? $alamat->first();
-        $ongkir = $alamatDipilih?->kelurahan?->ongkir;
         $wilayah = $wilayahAlamat->get($alamatDipilih?->kelurahan_id);
         try {
-            $ringkasan = $this->ringkasan($produk, $keranjang, $alamatDipilih, $wilayah, $ongkir?->biaya_ongkir);
+            $ringkasan = $this->ringkasan($produk, $keranjang, $alamatDipilih, $wilayah, null);
+            $beratGram = $this->beratGram($produk, $keranjang);
+            $sidikOngkir = $this->sidikOngkir($request, $langsung, $alamatDipilih, $wilayah, $produk, $keranjang);
+            $kunci = $this->kunciRingkasan($langsung) . '_ongkir';
+            $kutipan = $request->session()->get($kunci);
+            if (($kutipan['sidik'] ?? null) !== $sidikOngkir || ($kutipan['akhir'] ?? 0) <= now()->timestamp) {
+                $kutipan = null;
+                $request->session()->forget($kunci);
+            }
+            $pesanOngkir = null;
+            if ($request->isMethod('post') && $alamatDipilih && $wilayah) {
+                $kutipan = null;
+                $request->session()->forget($kunci);
+                try {
+                    $raja = app(RajaOngkirService::class);
+
+                    $tujuan = $raja->petakanTujuan(
+                        $wilayah,
+                        $alamatDipilih->kode_pos
+                    );
+
+                    $hasilOngkir = $raja->kutipanOngkir(
+                        $tujuan,
+                        $beratGram
+                    );
+
+                    $kutipan = [
+                        'sidik' => $sidikOngkir,
+                        'akhir' => $hasilOngkir['akhir'],
+                        'id' => Str::random(40),
+                        'tujuan' => $tujuan,
+                        'tarif' => $hasilOngkir['tarif'],
+                        'pilihan' => null,
+                    ];
+                    $request->session()->put($kunci, $kutipan);
+                } catch (\RuntimeException $e) {
+                    $pesanOngkir = 'Ongkos kirim belum tersedia. Periksa alamat dan kode pos atau coba lagi nanti.';
+                }
+            }
+            $daftarOngkir = $kutipan['tarif'] ?? [];
+            $pilihan = $request->query('layanan');
+            if (is_string($pilihan) && ctype_digit($pilihan) && $request->query('kutipan') === ($kutipan['id'] ?? null) && isset($daftarOngkir[(int) $pilihan])) {
+                $kutipan['pilihan'] = (int) $pilihan;
+                $request->session()->put($kunci, $kutipan);
+            }
+            $ongkir = isset($kutipan['pilihan']) ? $daftarOngkir[$kutipan['pilihan']] : null;
+            $ringkasan = $this->ringkasan($produk, $keranjang, $alamatDipilih, $wilayah, $ongkir['ongkir'] ?? null);
+            if ($ongkir) {
+                $ringkasan['pengiriman'] += $this->snapshotOngkir($ongkir, $kutipan, $beratGram);
+            }
         } catch (ValidationException $e) {
             return redirect()->route($langsung !== null ? 'pelanggan.produk' : 'pelanggan.keranjang')
                 ->withErrors($e->errors());
@@ -55,8 +104,8 @@ class CheckoutController extends Controller
         $token = null;
         if ($total !== null) {
             $sidik = $this->sidikRingkasan($request, $langsung, $ringkasan);
-            if (($tersimpan['sidik'] ?? null) !== $sidik || $tersimpan['berlaku_sampai'] <= now()->timestamp) {
-                $tersimpan = ['token' => Str::random(40), 'sidik' => $sidik, 'berlaku_sampai' => now()->addMinutes(30)->timestamp];
+            if (($tersimpan['sidik'] ?? null) !== $sidik || ($tersimpan['kutipan']['id'] ?? null) !== $kutipan['id'] || $tersimpan['berlaku_sampai'] <= now()->timestamp) {
+                $tersimpan = ['token' => Str::random(40), 'sidik' => $sidik, 'berlaku_sampai' => $kutipan['akhir'], 'kutipan' => $kutipan];
                 $request->session()->put($key, $tersimpan);
             }
             $token = $tersimpan['token'];
@@ -64,7 +113,7 @@ class CheckoutController extends Controller
             $request->session()->forget($key);
         }
 
-        return view('pelanggan.checkout', compact('keranjang', 'produk', 'hargaProduk', 'subtotal', 'potongan', 'total', 'alamat', 'wilayahAlamat', 'metode', 'alamatDipilih', 'ongkir', 'token', 'langsung'));
+        return view('pelanggan.checkout', compact('keranjang', 'produk', 'hargaProduk', 'subtotal', 'potongan', 'total', 'alamat', 'wilayahAlamat', 'metode', 'alamatDipilih', 'ongkir', 'token', 'langsung', 'beratGram', 'daftarOngkir', 'kutipan', 'pesanOngkir'));
     }
 
     public function store(Request $request, MidtransSnapService $snap, MidtransPaymentCoordinator $coordinator)
@@ -99,7 +148,7 @@ class CheckoutController extends Controller
         }
 
         if ($baru) {
-            $request->session()->forget($key);
+            $request->session()->forget([$key, $key . '_ongkir']);
 
             if ($langsung !== null) {
                 $request->session()->forget('checkout_langsung');
@@ -178,14 +227,21 @@ class CheckoutController extends Controller
             if (!$alamat) {
                 throw ValidationException::withMessages(['checkout' => 'Alamat pengiriman tidak tersedia. Pilih alamat dan tinjau ringkasan terbaru.']);
             }
-            $ongkir = DB::table('ongkir')->where('kelurahan_id', $alamat->kelurahan_id)->lockForUpdate()->value('biaya_ongkir');
             $wilayah = $this->wilayahPengiriman()->where('kelurahan.id', $alamat->kelurahan_id)->lockForUpdate()->first();
             $produk = Produk::with([
                 'material' => fn($query) => $query->lockForUpdate(),
                 'hargaGrosir' => fn($query) => $query->lockForUpdate(),
             ])
                 ->whereIn('id', array_keys($keranjang))->orderBy('id')->lockForUpdate()->get();
-            $ringkasan = $this->ringkasan($produk, $keranjang, $alamat, $wilayah, $ongkir);
+            $kutipan = $tersimpan['kutipan'] ?? null;
+            if (($kutipan['akhir'] ?? 0) <= now()->timestamp || ($kutipan['sidik'] ?? null) !== $this->sidikOngkir($request, $langsung, $alamat, $wilayah, $produk, $keranjang)) {
+                throw ValidationException::withMessages(['checkout' => 'Alamat atau produk berubah, atau tarif kedaluwarsa. Cek ongkir kembali.']);
+            }
+            $ongkir = $kutipan['tarif'][$kutipan['pilihan']] ?? null;
+            $ringkasan = $this->ringkasan($produk, $keranjang, $alamat, $wilayah, $ongkir['ongkir'] ?? null);
+            if ($ongkir && $ringkasan['pengiriman']) {
+                $ringkasan['pengiriman'] += $this->snapshotOngkir($ongkir, $kutipan, $this->beratGram($produk, $keranjang));
+            }
             if ($ringkasan['total'] === null) {
                 throw ValidationException::withMessages(['checkout' => 'Ongkos kirim tidak tersedia. Silakan pilih alamat lain.']);
             }
@@ -228,6 +284,50 @@ class CheckoutController extends Controller
         }, 3);
     }
 
+    private function beratGram($produk, array $keranjang): int
+    {
+        $total = 0;
+
+        foreach ($produk as $item) {
+            $gram = (float) $item->berat;
+            $jumlah = (int) $keranjang[$item->id];
+
+            if ($gram <= 0 || $jumlah <= 0) {
+                throw ValidationException::withMessages([
+                    'checkout' => 'Berat produk tidak valid. Hubungi toko.'
+                ]);
+            }
+
+            $total += $gram * $jumlah;
+
+            if ($total > 4294967295) {
+                throw ValidationException::withMessages([
+                    'checkout' => 'Berat pengiriman melebihi batas sistem.'
+                ]);
+            }
+        }
+
+        return (int) ceil($total);
+    }
+
+    private function sidikOngkir(Request $request, ?string $langsung, ?Alamat $alamat, ?object $wilayah, $produk, array $keranjang): string
+    {
+        ksort($keranjang);
+        return hash('sha256', serialize([$request->user()->id, $langsung, $alamat?->getAttributes(), $wilayah, $keranjang, $produk->map(fn($p) => [$p->id, $p->berat])->all(), config('services.rajaongkir.origin_id'), config('services.rajaongkir.couriers')]));
+    }
+
+    private function snapshotOngkir(array $ongkir, array $kutipan, int $berat): array
+    {
+        return [
+            'ekspedisi' => strtoupper($ongkir['kode']),
+            'layanan_ekspedisi' => $ongkir['layanan'],
+            'estimasi_ekspedisi' => trim($ongkir['estimasi']) ?: null,
+            'berat_gram' => $berat,
+            'rajaongkir_origin_id' => (int) config('services.rajaongkir.origin_id'),
+            'rajaongkir_destination_id' => $kutipan['tujuan'],
+        ];
+    }
+
     private function pilihanKeranjang(Request $request): array
     {
         $keranjang = $request->session()->get('keranjang', []);
@@ -237,7 +337,9 @@ class CheckoutController extends Controller
 
     private function kunciRingkasan(?string $langsung): string
     {
-        return $langsung === null ? 'checkout_ringkasan.keranjang' : 'checkout_ringkasan.langsung';
+        return $langsung === null
+            ? 'checkout_ringkasan_v2.keranjang'
+            : 'checkout_ringkasan_v2.langsung';
     }
 
     private function sidikRingkasan(Request $request, ?string $langsung, array $ringkasan): string

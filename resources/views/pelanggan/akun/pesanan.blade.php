@@ -23,21 +23,24 @@
                         <span class="badge-status status-{{ strtolower($item->status_pesanan) }}">{{ $item->status_pesanan === 'Ditolak' ? 'Dibatalkan' : $item->status_pesanan }}</span>
                         <small>Pembayaran: {{ $item->pembayaran?->status_pembayaran ?? 'Belum tersedia' }}</small>
                         <small>Pengiriman: {{ $item->pengiriman?->tahap() ?? 'Belum tersedia' }}</small>
-                        @if($item->pengiriman?->estimasi_tanggal && in_array($item->pengiriman->tahap(), ['Disiapkan', 'Siap Dikirim', 'Dalam Perjalanan'], true))
+                        @if(
+                            $item->pengiriman?->estimasi_ekspedisi
+                            && in_array($item->pengiriman->tahap(), [
+                                'Belum Dikirim',
+                                'Disiapkan',
+                                'Siap Dikirim',
+                                'Dalam Perjalanan',
+                            ], true)
+                        )
                             <div class="estimasi-pesanan">
                                 <span class="estimasi-label">
-                                    <i class="bi bi-calendar-event"></i> Estimasi Sampai
+                                    <i class="bi bi-calendar-event"></i>
+                                    Estimasi Ekspedisi
                                 </span>
 
                                 <strong>
-                                    {{ \Carbon\Carbon::parse($item->pengiriman->estimasi_tanggal)->format('d M Y') }}
+                                    {{ $item->pengiriman->estimasi_ekspedisi }}
                                 </strong>
-
-                                @if($item->pengiriman->estimasi_jam)
-                                    <span>
-                                        {{ substr($item->pengiriman->estimasi_jam, 0, 5) }} WITA
-                                    </span>
-                                @endif
                             </div>
                         @endif
                         @if($item->pengiriman)

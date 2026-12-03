@@ -22,7 +22,8 @@ class AuthController extends Controller
     public function resetPassword(Request $request)
     {
         $data = $request->validate([
-            'token' => 'required|string', 'email' => 'required|email|max:255',
+            'token' => 'required|string',
+            'email' => 'required|email|max:255',
             'password' => 'required|string|min:8|max:255|confirmed',
         ]);
         $status = Password::reset($data, function (User $user, string $password) {
@@ -35,6 +36,7 @@ class AuthController extends Controller
         return redirect()->route('login')->with('success', 'Kata sandi berhasil diubah. Silakan masuk.');
     }
 
+
     public function login(Request $request)
     {
         $data = $request->validate([
@@ -43,7 +45,9 @@ class AuthController extends Controller
         ]);
 
         if (!Auth::attempt($data, $request->boolean('remember'))) {
-            return back()->withErrors(['email' => 'Email atau kata sandi tidak sesuai.'])->onlyInput('email');
+            return back()
+                ->withErrors(['email' => 'Email atau kata sandi tidak sesuai.'])
+                ->onlyInput('email');
         }
 
         $request->session()->regenerate();
@@ -54,21 +58,23 @@ class AuthController extends Controller
             return redirect()->route('admin.dashboard');
         }
 
-        if (Auth::user()->isKurir()) {
-            $request->session()->forget('url.intended');
-
-            return redirect()->route('kurir.dashboard');
-        }
-
-        // Percobaan membuka admin sebelum login tidak mengalihkan pelanggan ke 403.
         $intended = $request->session()->get('url.intended');
-        $adminPath = Str::beforeLast(parse_url(route('admin.dashboard'), PHP_URL_PATH), '/');
-        $intendedPath = is_string($intended) ? parse_url($intended, PHP_URL_PATH) : null;
-        $kurirPath = parse_url(route('kurir.dashboard'), PHP_URL_PATH);
-        if (is_string($intendedPath) && (
-            $intendedPath === $adminPath || Str::startsWith($intendedPath, $adminPath.'/')
-            || $intendedPath === $kurirPath || Str::startsWith($intendedPath, $kurirPath.'/')
-        )) {
+
+        $adminPath = Str::beforeLast(
+            parse_url(route('admin.dashboard'), PHP_URL_PATH),
+            '/'
+        );
+
+        $intendedPath = is_string($intended)
+            ? parse_url($intended, PHP_URL_PATH)
+            : null;
+
+        if (
+            is_string($intendedPath) && (
+                $intendedPath === $adminPath
+                || Str::startsWith($intendedPath, $adminPath . '/')
+            )
+        ) {
             $request->session()->forget('url.intended');
         }
 
@@ -91,11 +97,14 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
-        $petugas = $request->user()?->is_admin || $request->user()?->isKurir();
+        $admin = $request->user()?->is_admin;
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect()->route($petugas ? 'login' : 'pelanggan.beranda');
+        return redirect()->route(
+            $admin ? 'login' : 'pelanggan.beranda'
+        );
     }
 }

@@ -16,7 +16,6 @@ require __DIR__.'/pengiriman.php';
 //ini gsn halaman awal
 Route::middleware(BahasaPelanggan::class)->group(function () {
     Route::get('/', [ProdukPelangganController::class, 'beranda'])
-        ->middleware(\App\Http\Middleware\LarangKurir::class)
         ->name('pelanggan.beranda');
 
     require __DIR__ . '/pelanggan.php';
@@ -151,6 +150,9 @@ Route::middleware(['auth', \App\Http\Middleware\PastikanAdmin::class])->group(fu
     Route::get('/admin/pengiriman/data-master', [PengirimanController::class, 'dataMaster'])
         ->name('admin.pengiriman.dataMaster');
 
+    Route::get('/admin/pengiriman/data-master/wilayah', [PengirimanController::class, 'wilayah'])
+        ->name('admin.pengiriman.wilayah');
+
     Route::post(
         '/admin/pengiriman/data-master/provinsi',
         [PengirimanController::class, 'storeProvinsi']
@@ -210,21 +212,6 @@ Route::middleware(['auth', \App\Http\Middleware\PastikanAdmin::class])->group(fu
         '/admin/pengiriman/data-master/kelurahan/{id}',
         [PengirimanController::class, 'destroyKelurahan']
     )->name('admin.pengiriman.kelurahan.destroy');
-
-    Route::post(
-        '/admin/pengiriman/data-master/ongkir',
-        [PengirimanController::class, 'storeOngkir']
-    )->name('admin.pengiriman.ongkir.store');
-
-    Route::put(
-        '/admin/pengiriman/data-master/ongkir/{id}',
-        [PengirimanController::class, 'updateOngkir']
-    )->name('admin.pengiriman.ongkir.update');
-
-    Route::delete(
-        '/admin/pengiriman/data-master/ongkir/{id}',
-        [PengirimanController::class, 'destroyOngkir']
-    )->name('admin.pengiriman.ongkir.destroy');
 
     Route::get('/admin/pengiriman/{id}', [PengirimanController::class, 'show'])
         ->name('admin.pengiriman.show');

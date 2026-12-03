@@ -12,7 +12,7 @@ class CheckoutRingkasanTest extends PelangganTestCase
     {
         return [
             'harga' => ['harga', 14000],
-            'ongkir' => ['ongkir', 14500],
+            'berat' => ['berat', 12500],
             'kuantitas dari tab lain' => ['jumlah', 13750],
             'pilihan produk dari tab lain' => ['produk', 11000],
             'atribut variasi' => ['ukuran', 12500],
@@ -31,16 +31,16 @@ class CheckoutRingkasanTest extends PelangganTestCase
             case 'harga':
                 $produk->update(['harga' => '2000.00']);
                 break;
-            case 'ongkir':
-                DB::table('ongkir')->update(['biaya_ongkir' => 12000]);
+            case 'berat':
+                $produk->update(['berat' => '500.00']);
                 break;
             case 'jumlah':
-                $this->put('/keranjang/'.$produk->id, ['jumlah' => 3])->assertSessionHasNoErrors();
+                $this->put('/keranjang/' . $produk->id, ['jumlah' => 3])->assertSessionHasNoErrors();
                 break;
             case 'produk':
                 $lain = $produk->replicate()->fill(['kode_barang' => 'UJI-002', 'harga' => '1000.00']);
                 $lain->save();
-                $this->post('/keranjang/'.$lain->id, ['jumlah' => 1])->assertSessionHasNoErrors();
+                $this->post('/keranjang/' . $lain->id, ['jumlah' => 1])->assertSessionHasNoErrors();
                 $this->post('/keranjang/pilihan', ['pilihan' => [$lain->id]])->assertSessionHasNoErrors();
                 break;
             case 'ukuran':
@@ -55,8 +55,19 @@ class CheckoutRingkasanTest extends PelangganTestCase
         $this->assertBelumMemesan();
         $this->assertSame(10, $produk->fresh()->stok);
         $url = $revisi->headers->get('Location');
-        $this->get($url)->assertViewHas('total', $total)->assertSee('konfirmasi ulang');
+        if (in_array($perubahan, ['berat', 'jumlah', 'produk', 'alamat'], true)) {
+            $this->get($url)
+                ->assertOk()
+                ->assertViewHas('total', null);
+        } else {
+            $this->get($url)
+                ->assertViewHas('total', $total)
+                ->assertSee('konfirmasi ulang');
+        }
         $formBaru = $this->formCheckout($url);
+        $this->get($url)
+            ->assertOk()
+            ->assertViewHas('total', $total);
         $this->assertNotSame($form['checkout_token'], $formBaru['checkout_token']);
         $this->post('/checkout', $form)->assertSessionHasErrors('checkout');
         $this->assertBelumMemesan();
@@ -68,11 +79,22 @@ class CheckoutRingkasanTest extends PelangganTestCase
     {
         $data = $this->dataBelanja();
         $produk = $data['produk'];
-        $this->actingAs($data['user'])->withSession(['keranjang' => [$produk->id => 1]]);
+
+        $this->actingAs($data['user'])->withSession([
+            'keranjang' => [$produk->id => 1],
+        ]);
+
         $form = $this->formCheckout();
+
         $produk->delete();
-        $response = $this->post('/checkout', $form)->assertSessionHasErrors('keranjang');
-        $this->get($response->headers->get('Location'))->assertRedirect('/keranjang')->assertSessionHasErrors('keranjang');
+
+        $response = $this->post('/checkout', $form)
+            ->assertSessionHasErrors('checkout');
+
+        $this->get($response->headers->get('Location'))
+            ->assertRedirect('/keranjang')
+            ->assertSessionHasErrors('keranjang');
+
         $this->assertBelumMemesan();
     }
 
@@ -101,7 +123,7 @@ class CheckoutRingkasanTest extends PelangganTestCase
     {
         $data = $this->dataBelanja();
         $produk = $data['produk'];
-        $path = '/keranjang/'.$produk->id;
+        $path = '/keranjang/' . $produk->id;
         $this->actingAs($data['user'])->withSession(['keranjang' => [$produk->id => 5]]);
         $formKeranjang = $this->formCheckout();
         $langsung = $this->post($path, ['jumlah' => 2, 'beli' => 1])->assertRedirectContains('/checkout?langsung=');
@@ -115,51 +137,76 @@ class CheckoutRingkasanTest extends PelangganTestCase
         $this->assertDatabaseHas('detail_pesanan', ['produk_id' => $produk->id, 'jumlah' => 2]);
     }
 
-    public function test_nominal_historis_pecahan_ditolak_meski_total_akhir_bulat(): void
+    public function test_harga_produk_pecahan_ditolak_meski_total_akhir_bulat(): void
     {
         $data = $this->dataBelanja();
         $produk = $data['produk'];
-        $this->actingAs($data['user'])->withSession(['keranjang' => [$produk->id => 2]]);
-        $form = $this->formCheckout();
-        $produk->update(['harga' => '1250.50']);
-        $this->post('/checkout', $form)->assertSessionHasErrors('checkout');
-        $this->get('/checkout')->assertRedirect('/keranjang')->assertSessionHasErrors('checkout');
-        $this->assertSame('1250.50', $produk->fresh()->harga);
-        $produk->update(['harga' => '1250.00']);
+
+        $this->actingAs($data['user'])->withSession([
+            'keranjang' => [$produk->id => 2],
+        ]);
 
         $form = $this->formCheckout();
-        DB::table('ongkir')->update(['biaya_ongkir' => '10000.50']);
-        $this->post('/checkout', $form)->assertSessionHasErrors('checkout');
-        $this->get('/checkout')->assertRedirect('/keranjang')->assertSessionHasErrors('checkout');
-        $this->assertDatabaseHas('ongkir', ['biaya_ongkir' => 10000.50]);
+
+        $produk->update(['harga' => '1250.50']);
+
+        $this->post('/checkout', $form)
+            ->assertSessionHasErrors('checkout');
+
+        $this->get('/checkout')
+            ->assertRedirect('/keranjang')
+            ->assertSessionHasErrors('checkout');
+
+        $this->assertSame('1250.50', $produk->fresh()->harga);
+
         $this->assertBelumMemesan();
+        $this->assertSame(10, $produk->fresh()->stok);
     }
 
-    public function test_admin_menolak_harga_dan_ongkir_pecahan_saat_tambah_atau_edit(): void
+
+    public function test_admin_menolak_harga_pecahan_saat_tambah_atau_edit(): void
     {
         $data = $this->dataBelanja();
         $produk = $data['produk'];
+
         $this->actingAs($this->akunAdmin());
-        DB::table('kategori')->where('id', $produk->kategori_id)->update(['nama_kategori' => 'Peralatan']);
-        DB::table('kategori_satuan')->insert(['kategori_id' => $produk->kategori_id, 'satuan_id' => $produk->satuan_id]);
-        $form = $produk->only(['nama_produk', 'kategori_id', 'satuan_id', 'berat', 'stok']) + ['stok_awal' => 10];
-        $this->post(route('admin.produk.store'), ['harga' => '1250.50'] + $form)->assertSessionHasErrors('harga');
-        $this->put(route('admin.produk.update', $produk->id), ['harga' => '1250.50'] + $form)->assertSessionHasErrors('harga');
+
+        DB::table('kategori')
+            ->where('id', $produk->kategori_id)
+            ->update(['nama_kategori' => 'Peralatan']);
+
+        DB::table('kategori_satuan')->insert([
+            'kategori_id' => $produk->kategori_id,
+            'satuan_id' => $produk->satuan_id,
+        ]);
+
+        $form = $produk->only([
+            'nama_produk',
+            'kategori_id',
+            'satuan_id',
+            'berat',
+            'stok',
+        ]) + ['stok_awal' => 10];
+
+        $this->post(
+            route('admin.produk.store'),
+            ['harga' => '1250.50'] + $form
+        )->assertSessionHasErrors('harga');
+
+        $this->put(
+            route('admin.produk.update', $produk->id),
+            ['harga' => '1250.50'] + $form
+        )->assertSessionHasErrors('harga');
+
         $this->assertDatabaseCount('produk', 1);
         $this->assertSame('1250.00', $produk->fresh()->harga);
-        $this->put(route('admin.produk.update', $produk->id), ['harga' => '1500.00'] + $form)->assertSessionHasNoErrors();
-        $this->assertSame('1500.00', $produk->fresh()->harga);
 
-        $ongkir = DB::table('ongkir')->sole();
-        $formOngkir = ['kelurahan_id' => $ongkir->kelurahan_id, 'jarak_km' => 2];
-        $this->post(route('admin.pengiriman.ongkir.store'), ['biaya_ongkir' => '12000.50'] + $formOngkir)
-            ->assertSessionHasErrors('biaya_ongkir');
-        $this->put(route('admin.pengiriman.ongkir.update', $ongkir->id), ['biaya_ongkir' => '12000.50'] + $formOngkir)
-            ->assertSessionHasErrors('biaya_ongkir');
-        $this->assertDatabaseHas('ongkir', ['id' => $ongkir->id, 'biaya_ongkir' => 10000]);
-        $this->put(route('admin.pengiriman.ongkir.update', $ongkir->id), ['biaya_ongkir' => '12000.00'] + $formOngkir)
-            ->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('ongkir', ['id' => $ongkir->id, 'biaya_ongkir' => 12000]);
+        $this->put(
+            route('admin.produk.update', $produk->id),
+            ['harga' => '1500.00'] + $form
+        )->assertSessionHasNoErrors();
+
+        $this->assertSame('1500.00', $produk->fresh()->harga);
     }
 
     private function assertBelumMemesan(): void

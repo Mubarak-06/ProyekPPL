@@ -12,6 +12,7 @@ use Illuminate\Container\Container;
 use Illuminate\Database\Capsule\Manager;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Events\Dispatcher;
+use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Providers\FoundationServiceProvider;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,7 +34,7 @@ class AdminMidtransOrderGuardTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $app = new Container;
+        $app = new Application;
         Container::setInstance($app);
         $app->instance('config', new Repository);
         $this->database = new Manager($app);
@@ -59,13 +60,14 @@ class AdminMidtransOrderGuardTest extends TestCase
         foreach ([
             'CREATE TABLE pesanan (id INTEGER PRIMARY KEY, status_pesanan TEXT, updated_at TEXT)',
             'CREATE TABLE pembayaran (id INTEGER PRIMARY KEY, pesanan_id INTEGER, gateway TEXT, status_pembayaran TEXT, snap_requested_at TEXT, snap_token TEXT, snap_redirect_url TEXT, snap_token_expires_at TEXT, midtrans_transaction_id TEXT, midtrans_status TEXT, midtrans_payment_type TEXT, waktu_pembayaran TEXT)',
-            'CREATE TABLE pengiriman (pesanan_id INTEGER, status_pengiriman TEXT, waktu_dikirim TEXT, waktu_selesai TEXT, updated_at TEXT)',
-            'CREATE TABLE produk (id INTEGER PRIMARY KEY, stok INTEGER, updated_at TEXT)',
+            'CREATE TABLE pengiriman (id INTEGER PRIMARY KEY, pesanan_id INTEGER, status_pengiriman TEXT, tahap_pengiriman TEXT, ekspedisi TEXT, waktu_dikirim TEXT, waktu_selesai TEXT, updated_at TEXT)',
+            'CREATE TABLE riwayat_pengiriman (id INTEGER PRIMARY KEY, pengiriman_id INTEGER, pelaku_id INTEGER, status_lama TEXT, status_baru TEXT, catatan TEXT, terjadi_at TEXT)',
+            'CREATE TABLE kendala_pengiriman (id INTEGER PRIMARY KEY, pengiriman_id INTEGER, pelapor_id INTEGER, peran_pelapor TEXT, catatan TEXT, dilaporkan_at TEXT, penyelesai_id INTEGER, penyelesaian TEXT, diselesaikan_at TEXT)',            'CREATE TABLE produk (id INTEGER PRIMARY KEY, stok INTEGER, updated_at TEXT)',
             'CREATE TABLE detail_pesanan (pesanan_id INTEGER, produk_id INTEGER, jumlah INTEGER)',
             "CREATE TABLE midtrans_rekonsiliasi (id INTEGER PRIMARY KEY, pembayaran_id INTEGER, status_penanganan TEXT NOT NULL, status_transaksi TEXT, midtrans_transaction_id TEXT, catatan_manual TEXT, status_penahanan TEXT NOT NULL DEFAULT 'ditahan')",
             "INSERT INTO pesanan VALUES (1, 'Menunggu', NULL)",
             "INSERT INTO pembayaran (id,pesanan_id,gateway,status_pembayaran) VALUES (1,1,'midtrans','Menunggu')",
-            "INSERT INTO pengiriman (pesanan_id,status_pengiriman) VALUES (1, 'Menunggu')",
+            "INSERT INTO pengiriman (id,pesanan_id,status_pengiriman,ekspedisi) VALUES (1,1,'Menunggu','JNT')",
             'INSERT INTO produk VALUES (1, 8, NULL)',
             'INSERT INTO detail_pesanan VALUES (1, 1, 2)',
         ] as $sql) {

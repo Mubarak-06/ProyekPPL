@@ -61,13 +61,13 @@ class HargaGrosirTest extends PelangganTestCase
         $this->aturTingkatan($produk->id);
         $produk->update(['stok' => 20, 'harga' => 65000]);
 
-        foreach (['/', '/produk', '/produk?q=Baut', '/produk?kategori=1', '/produk/'.$produk->id] as $url) {
+        foreach (['/', '/produk', '/produk?q=Baut', '/produk?kategori=1', '/produk/' . $produk->id] as $url) {
             $this->get($url)->assertOk()->assertSee('>Grosir</small>', false)->assertSee('65.000')->assertDontSee('63.000');
         }
 
-        $path = '/keranjang/'.$produk->id;
+        $path = '/keranjang/' . $produk->id;
         $this->post($path, ['jumlah' => 5])->assertSessionHasNoErrors();
-        $this->post('/keranjang/'.$lain->id, ['jumlah' => 2])->assertSessionHasNoErrors();
+        $this->post('/keranjang/' . $lain->id, ['jumlah' => 2])->assertSessionHasNoErrors();
         $this->get('/keranjang')->assertViewHas('subtotalPilihan', 327500.0)->assertDontSee('Hemat Rp');
         $this->post($path, ['jumlah' => 1])->assertSessionHas('keranjang', [$produk->id => 6, $lain->id => 2]);
         $this->get('/keranjang')->assertSee('Hemat Rp12.000')->assertSee('mulai 12 barang')
@@ -75,13 +75,13 @@ class HargaGrosirTest extends PelangganTestCase
 
         foreach ([11 => 63000, 12 => 60000, 5 => '65000.00'] as $jumlah => $harga) {
             $this->put($path, ['jumlah' => $jumlah])->assertSessionHasNoErrors();
-            $this->get('/keranjang')->assertViewHas('hargaProduk', fn ($items) => $items[$produk->id]['harga_satuan'] === $harga);
+            $this->get('/keranjang')->assertViewHas('hargaProduk', fn($items) => $items[$produk->id]['harga_satuan'] === $harga);
         }
 
         $produk->update(['grosir_aktif' => false]);
         $this->put($path, ['jumlah' => 12])->assertSessionHasNoErrors();
         $this->get('/keranjang')->assertDontSee('Hemat Rp');
-        $this->get('/produk/'.$produk->id)->assertDontSee('>Grosir</small>', false);
+        $this->get('/produk/' . $produk->id)->assertDontSee('>Grosir</small>', false);
     }
 
     public function test_checkout_keranjang_hanya_menghitung_pilihan_dan_meminta_konfirmasi_ulang(): void
@@ -95,9 +95,11 @@ class HargaGrosirTest extends PelangganTestCase
             'keranjang' => [$produk->id => 6, $lain->id => 2],
             'keranjang_pilihan' => [$produk->id],
         ]);
-        $this->get('/checkout')->assertViewHas('subtotal', 390000)->assertViewHas('potongan', 12000)
-            ->assertViewHas('total', 388000);
         $form = $this->formCheckout();
+        $this->get('/checkout')
+            ->assertViewHas('subtotal', 390000)
+            ->assertViewHas('potongan', 12000)
+            ->assertViewHas('total', 388000);
         DB::table('harga_grosir')->where('produk_id', $produk->id)->where('min_qty', 6)->update(['harga_satuan' => 62000]);
         $this->post('/checkout', $form)->assertSessionHasErrors('checkout');
         $this->assertDatabaseCount('pesanan', 0);
@@ -124,11 +126,14 @@ class HargaGrosirTest extends PelangganTestCase
         $id = $data['produk']->id;
         $this->aturTingkatan($id);
         $this->actingAs($data['user'])->withSession(['keranjang' => [$id => 2]]);
-        $response = $this->post('/keranjang/'.$id, ['jumlah' => 6, 'beli' => 1])
+        $response = $this->post('/keranjang/' . $id, ['jumlah' => 6, 'beli' => 1])
             ->assertRedirectContains('/checkout?langsung=')->assertSessionHas('keranjang', [$id => 2]);
         $url = $response->headers->get('Location');
-        $this->get($url)->assertViewHas('total', 388000);
-        $this->post('/checkout', $this->formCheckout($url))->assertSessionHasNoErrors()
+        $form = $this->formCheckout($url);
+        $this->get($url)
+            ->assertViewHas('total', 388000);
+        $this->post('/checkout', $form)
+            ->assertSessionHasNoErrors()
             ->assertSessionHas('keranjang', [$id => 2]);
         DB::table('harga_grosir')->update(['harga_satuan' => 59000]);
         $this->assertDatabaseHas('detail_pesanan', ['jumlah' => 6, 'harga_satuan' => 63000]);

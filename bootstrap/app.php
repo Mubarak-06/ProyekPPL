@@ -12,13 +12,13 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->redirectUsersTo(fn (\Illuminate\Http\Request $request) =>
-            route(match (true) {
-                (bool) $request->user()?->is_admin => 'admin.dashboard',
-                (bool) $request->user()?->isKurir() => 'kurir.dashboard',
-                default => 'pelanggan.profil',
-            })
-        );
+        $middleware->redirectUsersTo(function (\Illuminate\Http\Request $request) {
+            return route(
+                $request->user()?->is_admin
+                    ? 'admin.dashboard'
+                    : 'pelanggan.profil'
+            );
+        });
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

@@ -1,4 +1,14 @@
-@php($pengiriman = $pesanan->pengiriman)
+@php
+    $pengiriman = $pesanan->pengiriman;
+
+    $kendalaAktif = $pengiriman->kendala
+        ->contains(fn($kendala) => !$kendala->diselesaikan_at);
+
+    $barangSampai = $pengiriman->menggunakanEkspedisi()
+        && $pengiriman->tahap() === \App\Models\Pengiriman::SAMPAI
+        && $pesanan->status_pesanan === 'Dikirim'
+        && $pengiriman->memilikiResi();
+@endphp
 
 <section class="informasi-pengiriman operasional-kirim" id="lacak-pengiriman">
 
@@ -23,89 +33,109 @@
 
     <x-pengiriman.timeline :pengiriman="$pengiriman" />
 
-    @if($pengiriman->tahap() === \App\Models\Pengiriman::PERJALANAN)
+    @if(
+        $pengiriman->menggunakanEkspedisi()
+        && $pengiriman->tahap() === \App\Models\Pengiriman::PERJALANAN
+        && !$kendalaAktif
+    )
 
-        @unless($pengiriman->kendala->contains(fn($kendala) => !$kendala->diselesaikan_at))
+        <div class="kirim-informasi" role="status">
+            <i class="bi bi-truck"></i>
 
-            <div class="kirim-informasi" role="status">
-                <i class="bi bi-truck"></i>
+            <div>
+                <strong>Pesanan Dalam Perjalanan</strong>
 
-                <div>
-                    <strong>Pesanan Dalam Perjalanan</strong>
-                    <p>Kurir toko sedang mengantarkan pesanan Anda.</p>
-                </div>
+                @if($pengiriman->simulasi_pengiriman)
+
+                    <p>
+                        Simulasi pengiriman melalui
+                        {{ $pengiriman->namaEkspedisi() }}
+                        sedang berlangsung.
+                    </p>
+
+                @else
+
+                    <p>
+                        Pesanan Anda telah diserahkan kepada
+                        {{ $pengiriman->namaEkspedisi() }}
+                        dengan layanan {{ $pengiriman->layanan_ekspedisi }}.
+                        Status diperbarui berdasarkan informasi
+                        yang dicatat oleh admin.
+                    </p>
+
+                @endif
             </div>
-
-        @endunless
+        </div>
 
     @endif
 
-    @if($pengiriman->tahap_kurir)
-        <x-pengiriman.kendala :pengiriman="$pengiriman" />
-    @endif
+    <x-pengiriman.kendala :pengiriman="$pengiriman" />
 
-    @php($barangSampai = $pengiriman->tahap() === \App\Models\Pengiriman::SAMPAI)
+    @if($barangSampai)
 
-    @if($barangSampai || $bisaTerimaHistoris)
+        <div class="kirim-informasi berhasil">
+            <i class="bi bi-check-circle-fill"></i>
 
-        @if($barangSampai)
+            <div>
+                <strong>
+                    {{ $pengiriman->simulasi_pengiriman
+                        ? 'Simulasi Barang Sampai'
+                        : 'Barang Telah Sampai' }}
+                </strong>
 
-            <div class="kirim-informasi berhasil">
-                <i class="bi bi-check-circle-fill"></i>
+                @if($pengiriman->simulasi_pengiriman)
 
-                <div>
-                    <strong>Barang Telah Sampai</strong>
+                    <p>
+                        Pengiriman simulasi telah mencapai tahap
+                        barang sampai. Anda dapat mengonfirmasi
+                        penerimaan untuk menyelesaikan demonstrasi.
+                    </p>
+
+                @else
+
                     <p>
                         Pastikan jumlah dan kondisi barang sudah sesuai
                         sebelum mengonfirmasi penerimaan pesanan.
                     </p>
-                </div>
+
+                @endif
             </div>
+        </div>
 
-        @else
-
-            <div class="kirim-informasi peringatan">
-                <i class="bi bi-exclamation-circle"></i>
-
-                <div>
-                    <strong>Konfirmasi Penerimaan</strong>
-                    <p>
-                        Pesanan lama ini tercatat dikirim.
-                        Konfirmasi penerimaan hanya jika barang
-                        sudah Anda terima dan periksa.
-                    </p>
-                </div>
-            </div>
-
-        @endif
-
-        @if($bisaTerimaHistoris || !$pengiriman->kendala->contains(fn($kendala) => !$kendala->diselesaikan_at))
+        @unless($kendalaAktif)
 
             <div class="kirim-tindakan">
 
-                <form method="POST" action="{{ route('pelanggan.pengiriman.terima', $pengiriman) }}"
-                    data-judul="Konfirmasi Penerimaan"
-                    data-konfirmasi-pengiriman="Pastikan jumlah dan kondisi barang telah sesuai sebelum mengonfirmasi penerimaan pesanan."
-                    data-setuju="Ya, Pesanan Diterima">
+                <form method="POST"
+                    action="{{ route('pelanggan.pengiriman.terima', $pengiriman) }}"
+                    data-judul="{{ $pengiriman->simulasi_pengiriman
+                        ? 'Konfirmasi Penerimaan Simulasi'
+                        : 'Konfirmasi Penerimaan' }}"
+                    data-konfirmasi-pengiriman="{{ $pengiriman->simulasi_pengiriman
+                        ? 'Selesaikan penerimaan pesanan simulasi ini? Tidak ada barang fisik yang dikirim melalui simulasi.'
+                        : 'Pastikan jumlah dan kondisi barang telah sesuai sebelum mengonfirmasi penerimaan pesanan.' }}"
+                    data-setuju="{{ $pengiriman->simulasi_pengiriman
+                        ? 'Ya, Selesaikan Simulasi'
+                        : 'Ya, Pesanan Diterima' }}">
 
                     @csrf
 
                     <button class="kirim-tombol kirim-terima" type="submit">
                         <i class="bi bi-check-circle"></i>
-                        Pesanan Diterima
+
+                        {{ $pengiriman->simulasi_pengiriman
+                            ? 'Selesaikan Simulasi'
+                            : 'Pesanan Diterima' }}
                     </button>
 
                 </form>
 
-                @if($barangSampai)
-
-                    <x-pengiriman.form-kendala :action="route('pelanggan.pengiriman.kendala', $pengiriman)" />
-
-                @endif
+                <x-pengiriman.form-kendala
+                    :action="route('pelanggan.pengiriman.kendala', $pengiriman)" />
 
             </div>
 
-        @endif
+        @endunless
 
         <x-pengiriman.konfirmasi />
 

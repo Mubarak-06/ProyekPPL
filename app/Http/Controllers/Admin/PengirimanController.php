@@ -4,9 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Pengiriman;
-use App\Models\User;
 use App\Services\AlurPengiriman;
-use App\Services\PemeriksaanPembayaranPengiriman;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -21,9 +19,9 @@ class PengirimanController extends Controller
 
         return view('admin.pengiriman.index', compact('pengiriman'));
     }
-    public function show($id, PemeriksaanPembayaranPengiriman $pemeriksaan)
+    public function show($id)
     {
-        $pengiriman = \App\Models\Pengiriman::with([
+        $pengiriman = Pengiriman::with([
             'pesanan.user',
             'pesanan.alamat',
             'pesanan.detailPesanan.produk.material',
@@ -34,55 +32,87 @@ class PengirimanController extends Controller
         if ($alurTersedia) {
             $pengiriman->load(['riwayat.pelaku', 'kendala']);
         }
-        $kurirTersedia = $alurTersedia && User::where('slot_kurir', 1)->where('is_admin', false)->exists();
-        $siapDitugaskan = $pengiriman->pesanan->status_pesanan === 'Diproses'
-            && ! $pemeriksaan->hambatanPembayaranMidtrans($pengiriman->pesanan, 'siapkan', kunci: false);
 
-        return view('admin.pengiriman.show', compact('pengiriman', 'alurTersedia', 'kurirTersedia', 'siapDitugaskan'));
+        return view('admin.pengiriman.show', compact(
+            'pengiriman',
+            'alurTersedia'
+        ));
     }
-    public function dataMaster()
+
+    public function dataMaster(Request $request)
     {
-        $provinsi = DB::table('provinsi')
-            ->orderBy('nama_provinsi')
-            ->get();
+        $jenis = $request->query('jenis', 'provinsi');
 
-        $kota = DB::table('kota')
-            ->join('provinsi', 'kota.provinsi_id', '=', 'provinsi.id')
-            ->select('kota.*', 'provinsi.nama_provinsi')
-            ->orderBy('kota.nama_kota')
-            ->get();
-
-        $kecamatan = DB::table('kecamatan')
-            ->join('kota', 'kecamatan.kota_id', '=', 'kota.id')
-            ->select('kecamatan.*', 'kota.nama_kota')
-            ->orderBy('kecamatan.nama_kecamatan')
-            ->get();
-
-        $kelurahan = DB::table('kelurahan')
-            ->join('kecamatan', 'kelurahan.kecamatan_id', '=', 'kecamatan.id')
-            ->select('kelurahan.*', 'kecamatan.nama_kecamatan')
-            ->orderBy('kelurahan.nama_kelurahan')
-            ->get();
-
-        $ongkir = DB::table('ongkir')
-            ->join('kelurahan', 'ongkir.kelurahan_id', '=', 'kelurahan.id')
-            ->join('kecamatan', 'kelurahan.kecamatan_id', '=', 'kecamatan.id')
-            ->select(
-                'ongkir.*',
-                'kelurahan.nama_kelurahan',
-                'kecamatan.nama_kecamatan'
-            )
-            ->orderBy('kelurahan.nama_kelurahan')
-            ->get();
-
-        return view('admin.pengiriman.data-master', compact(
+        abort_unless(in_array($jenis, [
             'provinsi',
             'kota',
             'kecamatan',
             'kelurahan',
-            'ongkir'
+            'ekspedisi',
+        ], true), 404);
+
+        if ($jenis === 'ekspedisi') {
+            return view('admin.pengiriman.data-master', compact('jenis'));
+        }
+
+        $q = $request->validate([
+            'q' => 'nullable|string|max:100',
+        ])['q'] ?? '';
+
+        $query = DB::table($jenis)->select("$jenis.*");
+        $nama = "$jenis.nama_$jenis";
+        $levels = ['provinsi', 'kota', 'kecamatan', 'kelurahan'];
+        $i = array_search($jenis, $levels, true);
+        $columns = [];
+
+        for ($j = $i; $j > 0; $j--) {
+            $child = $levels[$j];
+            $parent = $levels[$j - 1];
+
+            $query->join($parent, "$child.{$parent}_id", '=', "$parent.id")
+                ->addSelect("$parent.nama_$parent", "$parent.id as pilihan_$parent");
+
+            $columns[] = "$parent.nama_$parent";
+        }
+
+        $columns[] = $nama;
+        $columns[] = "$jenis.kode_wilayah";
+
+        if ($q !== '') {
+            $query->where(function ($sub) use ($columns, $q) {
+                foreach ($columns as $column) {
+                    $sub->orWhere($column, 'like', '%' . $q . '%');
+                }
+            });
+        }
+
+        $data = $query->orderBy($nama)
+            ->orderBy("$jenis.id")
+            ->paginate(10)
+            ->withQueryString();
+
+        $provinsi = DB::table('provinsi')
+            ->orderBy('nama_provinsi')
+            ->get(['id', 'nama_provinsi']);
+
+        return view('admin.pengiriman.data-master', compact(
+            'jenis',
+            'q',
+            'data',
+            'provinsi'
         ));
     }
+
+
+    public function wilayah(Request $request)
+    {
+        $v = $request->validate(['jenis' => ['required', Rule::in(['kota', 'kecamatan', 'kelurahan'])], 'induk' => 'required|integer|min:1']);
+        $jenis = $v['jenis'];
+        $parent = ['kota' => 'provinsi', 'kecamatan' => 'kota', 'kelurahan' => 'kecamatan'][$jenis];
+        return response()->json(DB::table($jenis)->where($parent . '_id', $v['induk'])
+            ->orderBy('nama_' . $jenis)->get(['id', 'nama_' . $jenis . ' as nama']));
+    }
+
     public function storeProvinsi(Request $request)
     {
         $validated = $request->validate([
@@ -101,7 +131,7 @@ class PengirimanController extends Controller
         ]);
 
         return redirect()
-            ->route('admin.pengiriman.dataMaster')
+            ->route('admin.pengiriman.dataMaster', ['jenis' => 'provinsi'])
             ->with('success', 'Data provinsi berhasil ditambahkan.');
     }
 
@@ -124,6 +154,11 @@ class PengirimanController extends Controller
             abort(404);
         }
 
+        if ($provinsi->kode_wilayah !== null) {
+            return redirect()->route('admin.pengiriman.dataMaster', ['jenis' => 'provinsi'])->with('error', 'Wilayah berkode nasional tidak dapat diubah atau dihapus secara manual.');
+        }
+
+
         DB::table('provinsi')
             ->where('id', $id)
             ->update([
@@ -132,7 +167,7 @@ class PengirimanController extends Controller
             ]);
 
         return redirect()
-            ->route('admin.pengiriman.dataMaster')
+            ->route('admin.pengiriman.dataMaster', ['jenis' => 'provinsi'])
             ->with('success', 'Data provinsi berhasil diperbarui.');
     }
 
@@ -148,13 +183,18 @@ class PengirimanController extends Controller
                 abort(404);
             }
 
+            if ($provinsi->kode_wilayah !== null) {
+                return redirect()->route('admin.pengiriman.dataMaster', ['jenis' => 'provinsi'])->with('error', 'Wilayah berkode nasional tidak dapat diubah atau dihapus secara manual.');
+            }
+
+
             $digunakan = DB::table('kota')
                 ->where('provinsi_id', $id)
                 ->exists();
 
             if ($digunakan) {
                 return redirect()
-                    ->route('admin.pengiriman.dataMaster')
+                    ->route('admin.pengiriman.dataMaster', ['jenis' => 'provinsi'])
                     ->with(
                         'error',
                         'Provinsi tidak dapat dihapus karena masih digunakan oleh data kota.'
@@ -166,7 +206,7 @@ class PengirimanController extends Controller
                 ->delete();
 
             return redirect()
-                ->route('admin.pengiriman.dataMaster')
+                ->route('admin.pengiriman.dataMaster', ['jenis' => 'provinsi'])
                 ->with('success', 'Data provinsi berhasil dihapus.');
         });
     }
@@ -193,7 +233,7 @@ class PengirimanController extends Controller
 
         if ($sudahAda) {
             return redirect()
-                ->route('admin.pengiriman.dataMaster')
+                ->route('admin.pengiriman.dataMaster', ['jenis' => 'kota'])
                 ->with('error', 'Kota tersebut sudah terdaftar pada provinsi yang dipilih.');
         }
 
@@ -205,7 +245,7 @@ class PengirimanController extends Controller
         ]);
 
         return redirect()
-            ->route('admin.pengiriman.dataMaster')
+            ->route('admin.pengiriman.dataMaster', ['jenis' => 'kota'])
             ->with('success', 'Data kota berhasil ditambahkan.');
     }
 
@@ -232,6 +272,11 @@ class PengirimanController extends Controller
             abort(404);
         }
 
+        if ($kota->kode_wilayah !== null) {
+            return redirect()->route('admin.pengiriman.dataMaster', ['jenis' => 'kota'])->with('error', 'Wilayah berkode nasional tidak dapat diubah atau dihapus secara manual.');
+        }
+
+
         $sudahAda = DB::table('kota')
             ->where('provinsi_id', $validated['provinsi_id'])
             ->where('nama_kota', $validated['nama_kota'])
@@ -240,7 +285,7 @@ class PengirimanController extends Controller
 
         if ($sudahAda) {
             return redirect()
-                ->route('admin.pengiriman.dataMaster')
+                ->route('admin.pengiriman.dataMaster', ['jenis' => 'kota'])
                 ->with('error', 'Kota tersebut sudah terdaftar pada provinsi yang dipilih.');
         }
 
@@ -253,7 +298,7 @@ class PengirimanController extends Controller
             ]);
 
         return redirect()
-            ->route('admin.pengiriman.dataMaster')
+            ->route('admin.pengiriman.dataMaster', ['jenis' => 'kota'])
             ->with('success', 'Data kota berhasil diperbarui.');
     }
 
@@ -270,6 +315,11 @@ class PengirimanController extends Controller
                 abort(404);
             }
 
+            if ($kota->kode_wilayah !== null) {
+                return redirect()->route('admin.pengiriman.dataMaster', ['jenis' => 'kota'])->with('error', 'Wilayah berkode nasional tidak dapat diubah atau dihapus secara manual.');
+            }
+
+
             // Periksa apakah kota masih memiliki kecamatan
             $digunakan = DB::table('kecamatan')
                 ->where('kota_id', $id)
@@ -277,7 +327,7 @@ class PengirimanController extends Controller
 
             if ($digunakan) {
                 return redirect()
-                    ->route('admin.pengiriman.dataMaster')
+                    ->route('admin.pengiriman.dataMaster', ['jenis' => 'kota'])
                     ->with(
                         'error',
                         'Kota tidak dapat dihapus karena masih digunakan oleh data kecamatan.'
@@ -290,7 +340,7 @@ class PengirimanController extends Controller
                 ->delete();
 
             return redirect()
-                ->route('admin.pengiriman.dataMaster')
+                ->route('admin.pengiriman.dataMaster', ['jenis' => 'kota'])
                 ->with('success', 'Data kota berhasil dihapus.');
         });
     }
@@ -319,7 +369,7 @@ class PengirimanController extends Controller
 
         if ($sudahAda) {
             return redirect()
-                ->route('admin.pengiriman.dataMaster')
+                ->route('admin.pengiriman.dataMaster', ['jenis' => 'kecamatan'])
                 ->with(
                     'error',
                     'Kecamatan tersebut sudah terdaftar pada kota yang dipilih.'
@@ -334,7 +384,7 @@ class PengirimanController extends Controller
         ]);
 
         return redirect()
-            ->route('admin.pengiriman.dataMaster')
+            ->route('admin.pengiriman.dataMaster', ['jenis' => 'kecamatan'])
             ->with('success', 'Data kecamatan berhasil ditambahkan.');
     }
 
@@ -347,6 +397,11 @@ class PengirimanController extends Controller
         if (!$kecamatan) {
             abort(404);
         }
+
+        if ($kecamatan->kode_wilayah !== null) {
+            return redirect()->route('admin.pengiriman.dataMaster', ['jenis' => 'kecamatan'])->with('error', 'Wilayah berkode nasional tidak dapat diubah atau dihapus secara manual.');
+        }
+
 
         $validated = $request->validate([
             'kota_id' => [
@@ -372,7 +427,7 @@ class PengirimanController extends Controller
 
         if ($sudahAda) {
             return redirect()
-                ->route('admin.pengiriman.dataMaster')
+                ->route('admin.pengiriman.dataMaster', ['jenis' => 'kecamatan'])
                 ->with(
                     'error',
                     'Kecamatan tersebut sudah terdaftar pada kota yang dipilih.'
@@ -389,7 +444,7 @@ class PengirimanController extends Controller
             ]);
 
         return redirect()
-            ->route('admin.pengiriman.dataMaster')
+            ->route('admin.pengiriman.dataMaster', ['jenis' => 'kecamatan'])
             ->with('success', 'Data kecamatan berhasil diperbarui.');
     }
 
@@ -407,6 +462,11 @@ class PengirimanController extends Controller
                 abort(404);
             }
 
+            if ($kecamatan->kode_wilayah !== null) {
+                return redirect()->route('admin.pengiriman.dataMaster', ['jenis' => 'kecamatan'])->with('error', 'Wilayah berkode nasional tidak dapat diubah atau dihapus secara manual.');
+            }
+
+
             // Periksa apakah kecamatan masih memiliki kelurahan
             $digunakan = DB::table('kelurahan')
                 ->where('kecamatan_id', $id)
@@ -414,7 +474,7 @@ class PengirimanController extends Controller
 
             if ($digunakan) {
                 return redirect()
-                    ->route('admin.pengiriman.dataMaster')
+                    ->route('admin.pengiriman.dataMaster', ['jenis' => 'kecamatan'])
                     ->with(
                         'error',
                         'Kecamatan tidak dapat dihapus karena masih digunakan oleh data kelurahan.'
@@ -427,7 +487,7 @@ class PengirimanController extends Controller
                 ->delete();
 
             return redirect()
-                ->route('admin.pengiriman.dataMaster')
+                ->route('admin.pengiriman.dataMaster', ['jenis' => 'kecamatan'])
                 ->with(
                     'success',
                     'Data kecamatan berhasil dihapus.'
@@ -460,7 +520,7 @@ class PengirimanController extends Controller
 
         if ($sudahAda) {
             return redirect()
-                ->route('admin.pengiriman.dataMaster')
+                ->route('admin.pengiriman.dataMaster', ['jenis' => 'kelurahan'])
                 ->with(
                     'error',
                     'Kelurahan tersebut sudah terdaftar pada kecamatan yang dipilih.'
@@ -476,7 +536,7 @@ class PengirimanController extends Controller
         ]);
 
         return redirect()
-            ->route('admin.pengiriman.dataMaster')
+            ->route('admin.pengiriman.dataMaster', ['jenis' => 'kelurahan'])
             ->with(
                 'success',
                 'Data kelurahan berhasil ditambahkan.'
@@ -492,6 +552,11 @@ class PengirimanController extends Controller
         if (!$kelurahan) {
             abort(404);
         }
+
+        if ($kelurahan->kode_wilayah !== null) {
+            return redirect()->route('admin.pengiriman.dataMaster', ['jenis' => 'kelurahan'])->with('error', 'Wilayah berkode nasional tidak dapat diubah atau dihapus secara manual.');
+        }
+
 
         $validated = $request->validate([
             'kecamatan_id' => [
@@ -517,7 +582,7 @@ class PengirimanController extends Controller
 
         if ($sudahAda) {
             return redirect()
-                ->route('admin.pengiriman.dataMaster')
+                ->route('admin.pengiriman.dataMaster', ['jenis' => 'kelurahan'])
                 ->with(
                     'error',
                     'Kelurahan tersebut sudah terdaftar pada kecamatan yang dipilih.'
@@ -534,7 +599,7 @@ class PengirimanController extends Controller
             ]);
 
         return redirect()
-            ->route('admin.pengiriman.dataMaster')
+            ->route('admin.pengiriman.dataMaster', ['jenis' => 'kelurahan'])
             ->with(
                 'success',
                 'Data kelurahan berhasil diperbarui.'
@@ -544,8 +609,6 @@ class PengirimanController extends Controller
     public function destroyKelurahan($id)
     {
         return DB::transaction(function () use ($id) {
-
-            // Cari data kelurahan berdasarkan ID
             $kelurahan = DB::table('kelurahan')
                 ->where('id', $id)
                 ->lockForUpdate()
@@ -555,170 +618,44 @@ class PengirimanController extends Controller
                 abort(404);
             }
 
-            // Periksa apakah kelurahan memiliki data ongkir
-            $digunakan = DB::table('ongkir')
+            if ($kelurahan->kode_wilayah !== null) {
+                return redirect()
+                    ->route('admin.pengiriman.dataMaster', [
+                        'jenis' => 'kelurahan',
+                    ])
+                    ->with(
+                        'error',
+                        'Wilayah berkode nasional tidak dapat diubah atau dihapus secara manual.'
+                    );
+            }
+
+            // Periksa apakah kelurahan masih digunakan oleh alamat pelanggan.
+            $digunakan = DB::table('alamat')
                 ->where('kelurahan_id', $id)
                 ->exists();
 
             if ($digunakan) {
                 return redirect()
-                    ->route('admin.pengiriman.dataMaster')
+                    ->route('admin.pengiriman.dataMaster', [
+                        'jenis' => 'kelurahan',
+                    ])
                     ->with(
                         'error',
-                        'Kelurahan tidak dapat dihapus karena masih digunakan oleh data ongkir.'
+                        'Kelurahan tidak dapat dihapus karena masih digunakan oleh alamat pelanggan.'
                     );
             }
 
-            // Hapus kelurahan jika tidak memiliki data ongkir
             DB::table('kelurahan')
                 ->where('id', $id)
                 ->delete();
 
             return redirect()
-                ->route('admin.pengiriman.dataMaster')
+                ->route('admin.pengiriman.dataMaster', [
+                    'jenis' => 'kelurahan',
+                ])
                 ->with(
                     'success',
                     'Data kelurahan berhasil dihapus.'
-                );
-        });
-    }
-
-    public function storeOngkir(Request $request)
-    {
-        $validated = $request->validate([
-            'kelurahan_id' => [
-                'required',
-                'integer',
-                'exists:kelurahan,id',
-            ],
-            'jarak_km' => [
-                'required',
-                'numeric',
-                'min:0.01',
-            ],
-            'biaya_ongkir' => [
-                'required',
-                'regex:/\A[0-9]{1,10}(?:\.0{1,2})?\z/',
-            ],
-        ]);
-
-        // Periksa apakah kelurahan sudah memiliki tarif ongkir
-        $sudahAda = DB::table('ongkir')
-            ->where('kelurahan_id', $validated['kelurahan_id'])
-            ->exists();
-
-        if ($sudahAda) {
-            return redirect()
-                ->route('admin.pengiriman.dataMaster')
-                ->with(
-                    'error',
-                    'Kelurahan tersebut sudah memiliki data ongkir.'
-                );
-        }
-
-        // Simpan data ongkir
-        DB::table('ongkir')->insert([
-            'kelurahan_id' => $validated['kelurahan_id'],
-            'jarak_km' => $validated['jarak_km'],
-            'biaya_ongkir' => $validated['biaya_ongkir'],
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        return redirect()
-            ->route('admin.pengiriman.dataMaster')
-            ->with(
-                'success',
-                'Data ongkir berhasil ditambahkan.'
-            );
-    }
-
-    public function updateOngkir(Request $request, $id)
-    {
-        // Cari data ongkir berdasarkan ID
-        $ongkir = DB::table('ongkir')
-            ->where('id', $id)
-            ->first();
-
-        if (!$ongkir) {
-            abort(404);
-        }
-
-        // Validasi input
-        $validated = $request->validate([
-            'kelurahan_id' => [
-                'required',
-                'integer',
-                'exists:kelurahan,id',
-            ],
-            'jarak_km' => [
-                'required',
-                'numeric',
-                'min:0.01',
-            ],
-            'biaya_ongkir' => [
-                'required',
-                'regex:/\A[0-9]{1,10}(?:\.0{1,2})?\z/',
-            ],
-        ]);
-
-        // Periksa apakah kelurahan sudah digunakan oleh data ongkir lain
-        $sudahAda = DB::table('ongkir')
-            ->where('kelurahan_id', $validated['kelurahan_id'])
-            ->where('id', '!=', $id)
-            ->exists();
-
-        if ($sudahAda) {
-            return redirect()
-                ->route('admin.pengiriman.dataMaster')
-                ->with(
-                    'error',
-                    'Kelurahan tersebut sudah memiliki data ongkir.'
-                );
-        }
-
-        // Perbarui data ongkir
-        DB::table('ongkir')
-            ->where('id', $id)
-            ->update([
-                'kelurahan_id' => $validated['kelurahan_id'],
-                'jarak_km' => $validated['jarak_km'],
-                'biaya_ongkir' => $validated['biaya_ongkir'],
-                'updated_at' => now(),
-            ]);
-
-        return redirect()
-            ->route('admin.pengiriman.dataMaster')
-            ->with(
-                'success',
-                'Data ongkir berhasil diperbarui.'
-            );
-    }
-
-    public function destroyOngkir($id)
-    {
-        return DB::transaction(function () use ($id) {
-
-            // Cari data ongkir berdasarkan ID
-            $ongkir = DB::table('ongkir')
-                ->where('id', $id)
-                ->lockForUpdate()
-                ->first();
-
-            if (!$ongkir) {
-                abort(404);
-            }
-
-            // Hapus data ongkir
-            DB::table('ongkir')
-                ->where('id', $id)
-                ->delete();
-
-            return redirect()
-                ->route('admin.pengiriman.dataMaster')
-                ->with(
-                    'success',
-                    'Data ongkir berhasil dihapus.'
                 );
         });
     }

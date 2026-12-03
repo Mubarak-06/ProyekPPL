@@ -11,10 +11,6 @@ class Kelurahan extends Model
     protected $fillable = [
         'kecamatan_id',
         'nama_kelurahan',
+        'kode_wilayah',
     ];
-
-    public function ongkir()
-    {
-        return $this->hasOne(Ongkir::class, 'kelurahan_id');
-    }
 }

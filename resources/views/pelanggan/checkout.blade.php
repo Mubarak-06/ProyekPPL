@@ -31,6 +31,94 @@
                     <noscript><button class="tombol-outline" type="submit">Gunakan Alamat</button></noscript>
                 </form>
             </section>
+
+            <section class="panel checkout-ekspedisi">
+                <h2>
+                    <i class="bi bi-truck" aria-hidden="true"></i>
+                    Pilihan Ekspedisi
+                </h2>
+
+                <p>Pilih layanan pengiriman yang tersedia untuk alamat Anda.</p>
+
+                <div class="berat-pengiriman">
+                    <span>Total Berat Produk</span>
+                    <strong>
+                        @if($beratGram < 1000)
+                            {{ number_format($beratGram, 0, ',', '.') }} gram
+                        @else
+                            {{ number_format($beratGram / 1000, 3, ',', '.') }} kg
+                        @endif
+                    </strong>
+                </div>
+
+                @if($alamatDipilih)
+                    <form action="{{ route('pelanggan.checkout.ongkir', $parameterAlamat) }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="alamat_id" value="{{ $alamatDipilih->id }}">
+
+                        <button type="submit" class="tombol-outline tombol-cek-ongkir">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            {{ count($daftarOngkir) ? 'Cek Ulang Ongkir' : 'Cek Ongkir' }}
+                        </button>
+                    </form>
+
+                    @if($pesanOngkir)
+                        <p class="pesan-ongkir" role="alert">
+                            {{ $pesanOngkir }}
+                        </p>
+                    @endif
+
+                    @if(count($daftarOngkir))
+                        <form action="{{ route('pelanggan.checkout') }}" method="GET" class="daftar-ekspedisi">
+                            @if($langsung)
+                                <input type="hidden" name="langsung" value="{{ $langsung }}">
+                            @endif
+
+                            <input type="hidden" name="alamat_id" value="{{ $alamatDipilih->id }}">
+                            <input type="hidden" name="kutipan" value="{{ $kutipan['id'] }}">
+
+                            @foreach($daftarOngkir as $index => $tarif)
+                                <label class="pilihan-ekspedisi">
+                                    <input type="radio"
+                                        name="layanan"
+                                        value="{{ $index }}"
+                                        @checked(($kutipan['pilihan'] ?? null) === $index)
+                                        required>
+
+                                    <span class="info-ekspedisi">
+                                        <strong>
+                                            {{ $tarif['kode'] === 'jnt' ? 'J&T Express' : 'JNE' }}
+                                            — {{ $tarif['layanan'] }}
+                                        </strong>
+                                        <small>{{ $tarif['deskripsi'] }}</small>
+                                        <small>
+                                            Estimasi:
+                                            {{ empty($tarif['estimasi']) || $tarif['estimasi'] === '-'
+                                                ? 'Belum tersedia'
+                                                : str_replace('day', 'hari', $tarif['estimasi']) }}
+                                        </small>
+                                    </span>
+
+                                    <strong class="harga-ekspedisi">
+                                        Rp{{ number_format($tarif['ongkir'], 0, ',', '.') }}
+                                    </strong>
+                                </label>
+                            @endforeach
+
+                            <button type="submit" class="tombol-outline tombol-pilih-ekspedisi">
+                                Gunakan Ekspedisi
+                            </button>
+                        </form>
+                    @elseif($kutipan && !$pesanOngkir)
+                        <p class="pesan-ongkir">
+                            Belum ada layanan ekspedisi yang tersedia.
+                        </p>
+                    @endif
+                @else
+                    <p>Tambahkan alamat pengiriman terlebih dahulu.</p>
+                @endif
+            </section>
+
             <section class="panel checkout-pembayaran">
                 <h2><i class="bi bi-credit-card" aria-hidden="true"></i> Metode Pembayaran</h2>
                 <p>Pilih salah satu metode pembayaran yang tersedia.</p>
@@ -77,12 +165,38 @@
             @if($potongan > 0)
                 <div class="baris-total"><span>Potongan Harga Grosir</span><strong>−Rp{{ number_format($potongan, 0, ',', '.') }}</strong></div>
             @endif
+
             @if($total !== null)
-                <div class="baris-total"><span>Ongkos Kirim ({{ $alamatDipilih->kelurahan?->nama_kelurahan }})</span><strong>Rp{{ number_format($ongkir->biaya_ongkir, 0, ',', '.') }}</strong></div>
-                <div class="baris-total total-bayar"><span>Total Pembayaran</span><strong>Rp{{ number_format($total, 0, ',', '.') }}</strong></div>
-            @elseif($alamatDipilih)
-                <p role="alert">Tarif ongkir untuk alamat ini belum tersedia. Pilih alamat lain.</p>
+                <div class="baris-total">
+                    <span>
+                        Ongkos Kirim
+                        ({{ strtoupper($ongkir['kode']) }} {{ $ongkir['layanan'] }})
+                    </span>
+                    <strong>
+                        Rp{{ number_format($ongkir['ongkir'], 0, ',', '.') }}
+                    </strong>
+                </div>
+
+                <div class="baris-total total-bayar">
+                    <span>Total Pembayaran</span>
+                    <strong>Rp{{ number_format($total, 0, ',', '.') }}</strong>
+                </div>
+            @else
+                <div class="baris-total">
+                    <span>Ongkos Kirim</span>
+                    <strong>—</strong>
+                </div>
+
+                <div class="baris-total total-bayar">
+                    <span>Total Pembayaran</span>
+                    <strong>—</strong>
+                </div>
+
+                <p role="status">
+                    Pilih alamat dan layanan ekspedisi untuk mengetahui total pembayaran.
+                </p>
             @endif
+
             @if(!$metode)
                 <p role="status">Kanal pembayaran Midtrans belum tersedia.</p>
             @endif

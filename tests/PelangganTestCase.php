@@ -9,7 +9,7 @@ use App\Services\MidtransSnapService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-
+use Illuminate\Support\Facades\Http;
 abstract class PelangganTestCase extends TestCase
 {
     protected function setUp(): void
@@ -29,16 +29,28 @@ abstract class PelangganTestCase extends TestCase
         foreach (['kota' => 'provinsi', 'kecamatan' => 'kota', 'kelurahan' => 'kecamatan'] as $nama => $induk) {
             Schema::create($nama, function (Blueprint $table) use ($nama, $induk) {
                 $table->id();
-                $table->foreignId($induk.'_id')->constrained($induk);
-                $table->string('nama_'.$nama);
+                $table->foreignId($induk . '_id')->constrained($induk);
+                $table->string('nama_' . $nama);
                 $table->timestamps();
+
+                if ($nama === 'kelurahan') {
+                    $table->unique(
+                        ['kecamatan_id', 'nama_kelurahan'],
+                        'kecamatan_id'
+                    );
+                } else {
+                    $table->unique([
+                        $induk . '_id',
+                        'nama_' . $nama,
+                    ]);
+                }
             });
         }
         foreach (['material', 'satuan'] as $nama) {
-            Schema::create('kategori_'.$nama, function (Blueprint $table) use ($nama) {
+            Schema::create('kategori_' . $nama, function (Blueprint $table) use ($nama) {
                 $table->id();
                 $table->foreignId('kategori_id')->constrained('kategori');
-                $table->foreignId($nama.'_id')->constrained($nama);
+                $table->foreignId($nama . '_id')->constrained($nama);
                 $table->timestamps();
             });
         }
@@ -86,7 +98,70 @@ abstract class PelangganTestCase extends TestCase
         });
 
         $this->artisan('migrate', ['--force' => true])->assertExitCode(0);
+        config([
+            'services.rajaongkir.key' => 'testing-key',
+            'services.rajaongkir.base_url' => 'https://rajaongkir.test/api/v1',
+            'services.rajaongkir.origin_id' => 3632,
+            'services.rajaongkir.couriers' => 'jne:jnt',
+            'services.rajaongkir.timeout' => 20,
+        ]);
 
+        Http::preventStrayRequests();
+
+        Http::fake([
+            'https://rajaongkir.test/api/v1/destination/domestic-destination*' =>
+                Http::response([
+                    'meta' => [
+                        'code' => 200,
+                        'status' => 'success',
+                    ],
+                    'data' => [
+                        [
+                            'id' => 999001,
+                            'label' => 'KELURAHAN PENGUJIAN, KECAMATAN PENGUJIAN, PENGUJIAN, PROVINSI PENGUJIAN, 70234',
+                            'province_name' => 'PROVINSI PENGUJIAN',
+                            'city_name' => 'PENGUJIAN',
+                            'district_name' => 'KECAMATAN PENGUJIAN',
+                            'subdistrict_name' => 'KELURAHAN PENGUJIAN',
+                            'zip_code' => '70234',
+                        ],
+                    ],
+                ], 200),
+
+            'https://rajaongkir.test/api/v1/calculate/domestic-cost' =>
+                Http::response([
+                    'meta' => [
+                        'code' => 200,
+                        'status' => 'success',
+                    ],
+                    'data' => [
+                        [
+                            'name' => 'J&T Express',
+                            'code' => 'jnt',
+                            'service' => 'EZ',
+                            'description' => 'Reguler',
+                            'cost' => 10000,
+                            'etd' => '',
+                        ],
+                        [
+                            'name' => 'Jalur Nugraha Ekakurir (JNE)',
+                            'code' => 'jne',
+                            'service' => 'REG',
+                            'description' => 'Layanan Reguler',
+                            'cost' => 12000,
+                            'etd' => '2 day',
+                        ],
+                        [
+                            'name' => 'Jalur Nugraha Ekakurir (JNE)',
+                            'code' => 'jne',
+                            'service' => 'YES',
+                            'description' => 'Yakin Esok Sampai',
+                            'cost' => 15000,
+                            'etd' => '1 day',
+                        ],
+                    ],
+                ], 200),
+        ]);
         $this->partialMock(MidtransSnapService::class)
             ->shouldReceive('requestSnapToken')->andReturn(['status' => 'unknown'])->byDefault();
     }
@@ -107,19 +182,30 @@ abstract class PelangganTestCase extends TestCase
         DB::table('kota')->insert(['id' => 1, 'provinsi_id' => 1, 'nama_kota' => 'Kota Pengujian']);
         DB::table('kecamatan')->insert(['id' => 1, 'kota_id' => 1, 'nama_kecamatan' => 'Kecamatan Pengujian']);
         DB::table('kelurahan')->insert(['id' => 1, 'kecamatan_id' => 1, 'nama_kelurahan' => 'Kelurahan Pengujian']);
-        DB::table('ongkir')->insert(['kelurahan_id' => 1, 'jarak_km' => 2, 'biaya_ongkir' => 10000]);
         $user = User::factory()->create();
         $alamat = DB::table('alamat')->insertGetId([
-            'user_id' => $user->id, 'nama_penerima' => 'Penerima Pengujian', 'nomor_telepon' => '081234567890',
-            'alamat_lengkap' => 'Alamat Pengujian', 'kelurahan_id' => 1, 'kode_pos' => '70234',
+            'user_id' => $user->id,
+            'nama_penerima' => 'Penerima Pengujian',
+            'nomor_telepon' => '081234567890',
+            'alamat_lengkap' => 'Alamat Pengujian',
+            'kelurahan_id' => 1,
+            'kode_pos' => '70234',
         ]);
         $metode = DB::table('metode_pembayaran')->insertGetId([
-            'jenis_metode' => 'transfer_bank', 'nama_penyedia' => 'BCA', 'status' => 'aktif',
-            'nomor_rekening' => '1234567890', 'nama_pemilik' => 'Pemilik Pengujian',
+            'jenis_metode' => 'transfer_bank',
+            'nama_penyedia' => 'BCA',
+            'status' => 'aktif',
+            'nomor_rekening' => '1234567890',
+            'nama_pemilik' => 'Pemilik Pengujian',
         ]);
         $produk = Produk::create([
-            'kode_barang' => 'UJI-001', 'nama_produk' => 'Baut Pengujian', 'kategori_id' => 1,
-            'satuan_id' => 1, 'berat' => 1, 'harga' => '1250.00', 'stok' => 10,
+            'kode_barang' => 'UJI-001',
+            'nama_produk' => 'Baut Pengujian',
+            'kategori_id' => 1,
+            'satuan_id' => 1,
+            'berat' => 1,
+            'harga' => '1250.00',
+            'stok' => 10,
         ]);
 
         return compact('user', 'alamat', 'metode', 'produk');
@@ -129,35 +215,94 @@ abstract class PelangganTestCase extends TestCase
     {
         $this->actingAs($data['user']);
         $order = Pesanan::create([
-            'kode_pesanan' => 'LEGACY-TEST', 'user_id' => $data['user']->id, 'alamat_id' => $data['alamat'],
-            'subtotal' => 2500, 'ongkos_kirim' => 10000, 'total_pembayaran' => 12500, 'status_pesanan' => 'Menunggu',
+            'kode_pesanan' => 'LEGACY-TEST',
+            'user_id' => $data['user']->id,
+            'alamat_id' => $data['alamat'],
+            'subtotal' => 2500,
+            'ongkos_kirim' => 10000,
+            'total_pembayaran' => 12500,
+            'status_pesanan' => 'Menunggu',
         ]);
         $order->detailPesanan()->create([
-            'produk_id' => $data['produk']->id, 'nama_produk' => $data['produk']->nama_produk,
-            'harga_satuan' => 1250, 'jumlah' => 2, 'subtotal' => 2500,
+            'produk_id' => $data['produk']->id,
+            'nama_produk' => $data['produk']->nama_produk,
+            'harga_satuan' => 1250,
+            'jumlah' => 2,
+            'subtotal' => 2500,
         ]);
         $data['produk']->decrement('stok', 2);
         $order->pembayaran()->create([
-            'metode_pembayaran' => 'Transfer Bank', 'jumlah_pembayaran' => 12500, 'status_pembayaran' => 'Menunggu',
+            'metode_pembayaran' => 'Transfer Bank',
+            'jumlah_pembayaran' => 12500,
+            'status_pembayaran' => 'Menunggu',
         ])->forceFill(['metode_pembayaran_id' => $data['metode']])->save();
         $order->pengiriman()->create([
-            'nama_penerima' => 'Penerima Pengujian', 'nomor_telepon' => '081234567890',
-            'alamat_pengiriman' => 'Alamat Pengujian', 'ongkos_kirim' => 10000, 'status_pengiriman' => 'Menunggu',
+            'nama_penerima' => 'Penerima Pengujian',
+            'nomor_telepon' => '081234567890',
+            'alamat_pengiriman' => 'Alamat Pengujian',
+            'ongkos_kirim' => 10000,
+            'status_pengiriman' => 'Menunggu',
+            'ekspedisi' => 'JNT',
+            'layanan_ekspedisi' => 'EZ',
+            'estimasi_ekspedisi' => null,
+            'berat_gram' => 2,
+            'rajaongkir_origin_id' => 3632,
+            'rajaongkir_destination_id' => 999001,
+            'simulasi_pengiriman' => false,
         ]);
 
         return $order;
     }
 
-    protected function formCheckout(string $url = '/checkout', string $metode = 'Transfer Bank'): array
-    {
+    protected function formCheckout(
+        string $url = '/checkout',
+        string $metode = 'Transfer Bank'
+    ): array {
         $checkout = $this->get($url)->assertOk();
+
+        $alamatId = $checkout->viewData('alamatDipilih')->id;
+        $langsung = $checkout->viewData('langsung');
+
+        $parameter = [
+            'alamat_id' => $alamatId,
+        ];
+
+        if ($langsung !== null) {
+            $parameter['langsung'] = $langsung;
+        }
+
+        // Cek ongkir hanya jika ringkasan belum memiliki token.
+        if (!is_string($checkout->viewData('token'))) {
+            $hasilOngkir = $this->post(
+                route('pelanggan.checkout.ongkir', $parameter),
+                ['alamat_id' => $alamatId]
+            )->assertOk();
+
+            $daftarOngkir = $hasilOngkir->viewData('daftarOngkir');
+            $kutipan = $hasilOngkir->viewData('kutipan');
+
+            $this->assertNotEmpty($daftarOngkir);
+            $this->assertIsArray($kutipan);
+            $this->assertArrayHasKey('id', $kutipan);
+
+            $checkout = $this->get(
+                route('pelanggan.checkout', $parameter + [
+                    'layanan' => '0',
+                    'kutipan' => $kutipan['id'],
+                ])
+            )->assertOk();
+        }
+
         $form = [
             'checkout_token' => $checkout->viewData('token'),
-            'alamat_id' => $checkout->viewData('alamatDipilih')->id,
+            'alamat_id' => $alamatId,
             'metode_pembayaran' => $metode,
         ];
+
         $this->assertIsString($form['checkout_token']);
 
-        return $checkout->viewData('langsung') ? $form + ['langsung' => $checkout->viewData('langsung')] : $form;
+        return $langsung !== null
+            ? $form + ['langsung' => $langsung]
+            : $form;
     }
 }

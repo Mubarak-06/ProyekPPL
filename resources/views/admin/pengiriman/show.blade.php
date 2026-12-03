@@ -306,7 +306,7 @@
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 14px;
-            margin: 0;
+            margin: 0 0 14px;
             padding: 16px;
             border: 1px solid #E2E8F0;
             border-radius: 8px;
@@ -409,17 +409,6 @@
             font-weight: 600;
         }
 
-        /* Bukti penyerahan */
-        .kirim-foto {
-            display: block;
-            width: min(100%, 320px);
-            max-height: 280px;
-            margin: 10px 0 16px;
-            border: 1px solid #E2E8F0;
-            border-radius: 8px;
-            object-fit: contain;
-            object-position: left;
-        }
 
         /* Responsif */
         @media (max-width: 768px) {
@@ -502,10 +491,54 @@
                 <span class="kirim-detail-label">Metode Pengiriman</span>
                 <span>:</span>
                 <span class="kirim-detail-value">
-                    Kurir Toko
+                    {{ $pengiriman->namaEkspedisi() }}
+
                     <span class="kirim-detail-muted">
-                        Dalam Kota Banjarmasin
+                        Layanan {{ $pengiriman->layanan_ekspedisi }}
                     </span>
+                </span>
+            </div>
+
+            <div class="kirim-detail-row">
+                <span class="kirim-detail-label">Berat Pengiriman</span>
+                <span>:</span>
+                <span class="kirim-detail-value">
+                    {{ number_format($pengiriman->berat_gram, 0, ',', '.') }} gram
+                </span>
+            </div>
+
+            <div class="kirim-detail-row">
+                <span class="kirim-detail-label">Estimasi Ekspedisi</span>
+                <span>:</span>
+                <span class="kirim-detail-value">
+                    {{ $pengiriman->estimasi_ekspedisi ?: 'Belum tersedia' }}
+                </span>
+            </div>
+
+            <div class="kirim-detail-row">
+                <span class="kirim-detail-label">Nomor Resi</span>
+                <span>:</span>
+                <span class="kirim-detail-value">
+                    {{ $pengiriman->nomor_resi ?: 'Belum tersedia' }}
+                </span>
+            </div>
+
+            <div class="kirim-detail-row">
+                <span class="kirim-detail-label">Mode Pengiriman</span>
+                <span>:</span>
+                <span class="kirim-detail-value">
+                    @if($pengiriman->simulasi_pengiriman)
+                        <span class="kirim-detail-status Menunggu">
+                            Simulasi
+                        </span>
+                        <span class="kirim-detail-muted">
+                            Bukan pengiriman aktual.
+                        </span>
+                    @elseif($pengiriman->memilikiResi())
+                        Aktual (dicatat manual)
+                    @else
+                        Belum ditentukan
+                    @endif
                 </span>
             </div>
 
@@ -526,15 +559,6 @@
                     </span>
                 </span>
             </div>
-
-            <div class="kirim-detail-row">
-                <span class="kirim-detail-label">Catatan</span>
-                <span>:</span>
-                <span class="kirim-detail-value">
-                    {{ $pengiriman->catatan_driver ?: '-' }}
-                </span>
-            </div>
-
         </div>
     </div>
 

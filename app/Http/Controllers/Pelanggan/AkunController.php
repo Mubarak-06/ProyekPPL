@@ -40,7 +40,7 @@ class AkunController extends Controller
         $fotoBaru = null;
         if ($request->hasFile('foto_profil')) {
             $fotoBaru = $request->file('foto_profil')->store('profil', 'public');
-            if (! $fotoBaru) {
+            if (!$fotoBaru) {
                 throw ValidationException::withMessages(['foto_profil' => 'Foto gagal disimpan.']);
             }
             $user->foto_profil = $fotoBaru;
@@ -74,25 +74,52 @@ class AkunController extends Controller
 
     public function alamat(Request $request)
     {
-        $alamat = Alamat::with('kelurahan.ongkir')->where('user_id', $request->user()->id)->latest()->get();
+        $alamat = Alamat::with('kelurahan')
+            ->where('user_id', $request->user()->id)
+            ->latest()
+            ->get();
 
         return view('pelanggan.akun.alamat', compact('alamat'));
     }
 
     public function formAlamat(Request $request, $id = null)
     {
-        $alamat = $id ? Alamat::where('user_id', $request->user()->id)->findOrFail($id) : new Alamat;
-        $kelurahan = DB::table('kelurahan')
-            ->join('kecamatan', 'kelurahan.kecamatan_id', '=', 'kecamatan.id')
-            ->join('kota', 'kecamatan.kota_id', '=', 'kota.id')
-            ->join('provinsi', 'kota.provinsi_id', '=', 'provinsi.id')
-            ->select('kelurahan.id', 'kelurahan.kecamatan_id', 'kecamatan.kota_id', 'kota.provinsi_id', 'nama_kelurahan', 'nama_kecamatan', 'nama_kota', 'nama_provinsi')
-            ->orderBy('nama_kelurahan')->get();
+        $alamat = $id
+            ? Alamat::where('user_id', $request->user()->id)->findOrFail($id)
+            : new Alamat;
 
-        $provinsi = DB::table('provinsi')->orderBy('nama_provinsi')->get();
-        $wilayah = $kelurahan->firstWhere('id', old('kelurahan_id', $alamat->kelurahan_id));
+        $provinsi = DB::table('provinsi')
+            ->orderBy('nama_provinsi')
+            ->get();
 
-        return view('pelanggan.akun.form-alamat', compact('alamat', 'kelurahan', 'provinsi', 'wilayah'));
+        $kelurahanId = old('kelurahan_id', $alamat->kelurahan_id);
+
+        $wilayah = null;
+
+        if ($kelurahanId) {
+            $wilayah = DB::table('kelurahan')
+                ->join('kecamatan', 'kelurahan.kecamatan_id', '=', 'kecamatan.id')
+                ->join('kota', 'kecamatan.kota_id', '=', 'kota.id')
+                ->join('provinsi', 'kota.provinsi_id', '=', 'provinsi.id')
+                ->where('kelurahan.id', $kelurahanId)
+                ->select(
+                    'kelurahan.id',
+                    'kelurahan.kecamatan_id',
+                    'kecamatan.kota_id',
+                    'kota.provinsi_id',
+                    'nama_kelurahan',
+                    'nama_kecamatan',
+                    'nama_kota',
+                    'nama_provinsi'
+                )
+                ->first();
+        }
+
+        return view('pelanggan.akun.form-alamat', compact(
+            'alamat',
+            'provinsi',
+            'wilayah'
+        ));
     }
 
     public function simpanAlamat(Request $request, $id = null)
@@ -122,7 +149,7 @@ class AkunController extends Controller
     {
         $data = $request->validate(['q' => 'nullable|string|max:100', 'per_page' => ['nullable', Rule::in([10, 25, 50])]]);
         $pesanan = Pesanan::with('pembayaran.rekonsiliasiAktif', 'pengiriman', 'detailPesanan')->where('user_id', $request->user()->id)
-            ->when($data['q'] ?? null, fn ($query, $q) => $query->where('kode_pesanan', 'like', '%'.$q.'%'))
+            ->when($data['q'] ?? null, fn($query, $q) => $query->where('kode_pesanan', 'like', '%' . $q . '%'))
             ->latest()->paginate($data['per_page'] ?? 10)->withQueryString();
 
         $pesananBisaDibayar = $pesanan->getCollection()->filter($coordinator->canOfferPayment(...))->modelKeys();
@@ -149,7 +176,7 @@ class AkunController extends Controller
         $induk = ['kota' => 'provinsi_id', 'kecamatan' => 'kota_id', 'kelurahan' => 'kecamatan_id'];
 
         return response()->json(DB::table($data['jenis'])->where($induk[$data['jenis']], $data['induk'])
-            ->orderBy('nama_'.$data['jenis'])->get(['id', 'nama_'.$data['jenis'].' as nama']));
+            ->orderBy('nama_' . $data['jenis'])->get(['id', 'nama_' . $data['jenis'] . ' as nama']));
     }
 
     public function pembayaran(Request $request, $id, MidtransSnapService $snap, MidtransPaymentCoordinator $coordinator, MidtransWebhookService $midtrans)
@@ -159,16 +186,18 @@ class AkunController extends Controller
             $payment = $pesanan->pembayaran;
             $returnId = $request->query('transaction_id');
             $returnId = is_string($returnId) && preg_match('/\A[A-Za-z0-9_~.\-]{1,50}\z/', $returnId) === 1
-                && ! in_array($returnId, ['.', '..'], true) ? $returnId : null;
+                && !in_array($returnId, ['.', '..'], true) ? $returnId : null;
             $perluPemeriksaan = $payment->rekonsiliasiAktif
-                ->contains(fn (MidtransRekonsiliasi $case) => $case->menahanPemenuhan($payment));
+                ->contains(fn(MidtransRekonsiliasi $case) => $case->menahanPemenuhan($payment));
             $statusKembali = null;
             $orderReference = $request->query('order_id');
             $isSnapReturn = ($request->query('snap_return') === '1' && $orderReference === null)
                 || (filled($payment->midtrans_order_id) && $orderReference === $payment->midtrans_order_id);
-            if ($isSnapReturn && ! $perluPemeriksaan && $pesanan->status_pesanan !== 'Ditolak'
-                && $payment->status_pembayaran === 'Menunggu' && config('services.midtrans.is_production') === false) {
-                $result = RateLimiter::attempt('midtrans:finish:'.$payment->id, 3, fn () => $midtrans->refreshStatus(
+            if (
+                $isSnapReturn && !$perluPemeriksaan && $pesanan->status_pesanan !== 'Ditolak'
+                && $payment->status_pembayaran === 'Menunggu' && config('services.midtrans.is_production') === false
+            ) {
+                $result = RateLimiter::attempt('midtrans:finish:' . $payment->id, 3, fn() => $midtrans->refreshStatus(
                     $payment,
                     $payment->metode_pembayaran === 'E-Wallet' ? $returnId : null,
                 ));
@@ -177,13 +206,15 @@ class AkunController extends Controller
                     $pesanan->refresh();
                     $payment = $pesanan->pembayaran;
                     $perluPemeriksaan = $payment->rekonsiliasiAktif
-                        ->contains(fn (MidtransRekonsiliasi $case) => $case->menahanPemenuhan($payment));
+                        ->contains(fn(MidtransRekonsiliasi $case) => $case->menahanPemenuhan($payment));
                 }
             }
-            if (! $perluPemeriksaan && $pesanan->status_pesanan !== 'Ditolak'
+            if (
+                !$perluPemeriksaan && $pesanan->status_pesanan !== 'Ditolak'
                 && $pesanan->pembayaran->status_pembayaran === 'Berhasil'
                 && in_array($pesanan->pembayaran->midtrans_status, ['settlement', 'capture'], true)
-                && filled($pesanan->pembayaran->midtrans_transaction_id)) {
+                && filled($pesanan->pembayaran->midtrans_transaction_id)
+            ) {
                 return redirect()->route('pelanggan.pesanan')->header('Cache-Control', 'private, no-store');
             }
             $clientKey = $snap->sandboxClientKey();
@@ -200,9 +231,11 @@ class AkunController extends Controller
     {
         $order = Pesanan::with('pembayaran:id,pesanan_id,gateway,metode_pembayaran')
             ->where('user_id', $request->user()->id)->findOrFail($id);
-        if ($order->pembayaran?->gateway !== 'midtrans'
-            || ! isset($snap->checkoutMethods()[$order->pembayaran->metode_pembayaran])) {
-            if (! $request->expectsJson()) {
+        if (
+            $order->pembayaran?->gateway !== 'midtrans'
+            || !isset($snap->checkoutMethods()[$order->pembayaran->metode_pembayaran])
+        ) {
+            if (!$request->expectsJson()) {
                 return redirect()->route('pelanggan.pembayaran', $order->id, 303);
             }
 
@@ -212,7 +245,7 @@ class AkunController extends Controller
         $redirectUrl = $result['status'] === 'ready' && $snap->isSandboxRedirectUrl($result['redirect_url'])
             ? $result['redirect_url']
             : null;
-        if (! $request->expectsJson()) {
+        if (!$request->expectsJson()) {
             return $redirectUrl !== null
                 ? redirect()->away($redirectUrl, 303, ['Cache-Control' => 'private, no-store', 'Referrer-Policy' => 'no-referrer'])
                 : redirect()->route('pelanggan.pembayaran', $order->id, 303)
@@ -266,35 +299,43 @@ class AkunController extends Controller
             'payment_expired' => 'Pembayaran telah kedaluwarsa di Midtrans.',
             'payment_failed' => 'Pembayaran gagal menurut hasil verifikasi Midtrans.',
             default => match ($result['status']) {
-                'applied' => 'Pembayaran berhasil diverifikasi oleh Midtrans.',
-                'acknowledged' => ($result['reason'] ?? null) === 'already_paid'
-                    ? 'Pembayaran sudah terverifikasi.' : 'Midtrans masih menunggu pembayaran.',
-                'needs_reconciliation' => 'Pembayaran perlu diperiksa lebih lanjut.',
-                'transaction_id_required' => 'Masukkan ID transaksi DANA dari detail transaksi Midtrans Sandbox.',
-                default => 'Status belum dapat diverifikasi. Coba lagi setelah pembayaran disimulasikan.',
-            },
+                    'applied' => 'Pembayaran berhasil diverifikasi oleh Midtrans.',
+                    'acknowledged' => ($result['reason'] ?? null) === 'already_paid'
+                        ? 'Pembayaran sudah terverifikasi.' : 'Midtrans masih menunggu pembayaran.',
+                    'needs_reconciliation' => 'Pembayaran perlu diperiksa lebih lanjut.',
+                    'transaction_id_required' => 'Masukkan ID transaksi DANA dari detail transaksi Midtrans Sandbox.',
+                    default => 'Status belum dapat diverifikasi. Coba lagi setelah pembayaran disimulasikan.',
+                },
         };
 
     }
 
-    public function detailPesanan(Request $request, $id, MidtransPaymentCoordinator $coordinator, \App\Services\PemeriksaanPembayaranPengiriman $pemeriksaan)
-    {
-        $pesanan = Pesanan::with('detailPesanan', 'pembayaran.rekonsiliasiAktif', 'pengiriman')
-            ->where('user_id', $request->user()->id)->findOrFail($id);
-        if ($pesanan->pengiriman?->tahap_kurir) {
-            $pesanan->pengiriman->load(['riwayat', 'kendala']);
-        }
+    public function detailPesanan(
+        Request $request,
+        $id,
+        MidtransPaymentCoordinator $coordinator
+    ) {
+        $pesanan = Pesanan::with([
+            'detailPesanan',
+            'pembayaran.rekonsiliasiAktif',
+            'pengiriman.riwayat',
+            'pengiriman.kendala',
+        ])
+            ->where('user_id', $request->user()->id)
+            ->findOrFail($id);
+
         $metode = $pesanan->pembayaran
-            ? DB::table('metode_pembayaran')->find($pesanan->pembayaran->metode_pembayaran_id)
+            ? DB::table('metode_pembayaran')
+                ->find($pesanan->pembayaran->metode_pembayaran_id)
             : null;
 
         $bisaDibayar = $coordinator->canOfferPayment($pesanan);
-        $bisaTerimaHistoris = $pesanan->status_pesanan === 'Dikirim'
-            && $pesanan->pengiriman?->dikirimHistoris()
-            && \App\Services\AlurPengiriman::tersedia()
-            && ! $pemeriksaan->hambatanPembayaranMidtrans($pesanan, 'terima', kunci: false);
 
-        return view('pelanggan.akun.detail-pesanan', compact('pesanan', 'metode', 'bisaDibayar', 'bisaTerimaHistoris'));
+        return view('pelanggan.akun.detail-pesanan', compact(
+            'pesanan',
+            'metode',
+            'bisaDibayar'
+        ));
     }
 
     public function unggahBukti(Request $request, $id)
@@ -309,9 +350,9 @@ class AkunController extends Controller
                 abort_unless($pembayaran->gateway !== 'midtrans'
                     && in_array($pesanan->status_pesanan, ['Menunggu', 'Diproses'], true)
                     && $pembayaran->status_pembayaran === 'Menunggu'
-                    && ! $pembayaran->bukti_pembayaran, 422, 'Bukti pembayaran tidak dapat diunggah untuk pesanan ini.');
+                    && !$pembayaran->bukti_pembayaran, 422, 'Bukti pembayaran tidak dapat diunggah untuk pesanan ini.');
                 $path = $request->file('bukti')->store('bukti-pembayaran-privat', 'local');
-                if (! $path) {
+                if (!$path) {
                     throw ValidationException::withMessages(['bukti' => 'Bukti pembayaran gagal disimpan. Silakan coba kembali.']);
                 }
                 $pembayaran->update(['bukti_pembayaran' => $path]);
